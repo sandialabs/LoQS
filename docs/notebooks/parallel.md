@@ -154,9 +154,11 @@ Omitting `shot_executor` (the default) runs shots serially in the calling
 process, exactly as before. Either way the outcomes match shot for shot:
 each shot draws from its own NumPy `SeedSequence` streams, keyed by the
 run's root seed and the shot index, never by which worker ran it or in
-what order. (A counter-based generator such as Philox, which could let a
-batched executor compute each shot's draws with no per-shot state, is
-future work; it would stay inside the state backends.)
+what order. (A state's NumPy draws come from Philox, a counter-based
+generator keyed by the state's seed sequence. That is what would let a
+batched executor compute a shot's draws without stepping a generator per
+shot; LoQS has no such executor yet. Stim's tableau draws from Stim's own
+generator.)
 
 ### Program-level
 

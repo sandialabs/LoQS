@@ -22,6 +22,8 @@ from loqs.backends.reps import GateRep, InstrumentRep, OperationRep
 from loqs.internal import Displayable
 from loqs.internal.seeding import (
     as_seed_sequence,
+    generator_state_to_dict,
+    make_generator,
     seed_sequence_from_dict,
     seed_sequence_to_dict,
 )
@@ -47,7 +49,7 @@ class BaseQuantumState(Displayable):
     entropy. A state a run seeded from fresh entropy is not `seeded`."""
 
     _rng: np.random.Generator
-    """Random number generator."""
+    """Random number generator: NumPy's Philox, keyed by `seed_sequence`."""
 
     _CACHE_ON_SERIALIZE: ClassVar[bool] = True
 
@@ -57,13 +59,13 @@ class BaseQuantumState(Displayable):
         if attr == "seed_sequence":
             return seed_sequence_to_dict(self.seed_sequence)
         if attr == "_rng_state":
-            return self._rng.bit_generator.state
+            return generator_state_to_dict(self._rng)
         return super()._get_encoding_attr(attr, ignore_no_serialize_flags)
 
     def _restore_instance_attrs(self, attrs: Mapping[str, Any]) -> None:
         self.seed_sequence = seed_sequence_from_dict(attrs["seed_sequence"])
         self.seeded = attrs["seeded"]
-        self._rng = np.random.default_rng(self.seed_sequence)
+        self._rng = make_generator(self.seed_sequence)
         self._rng.bit_generator.state = attrs["_rng_state"]
 
     def __str__(self) -> str:
@@ -162,4 +164,4 @@ class BaseQuantumState(Displayable):
         """
         self.seed_sequence = as_seed_sequence(new_seed)
         self.seeded = new_seed is not None
-        self._rng = np.random.default_rng(self.seed_sequence)
+        self._rng = make_generator(self.seed_sequence)

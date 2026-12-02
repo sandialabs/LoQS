@@ -7,7 +7,8 @@
 # http://www.apache.org/licenses/LICENSE-2.0 or in the LICENSE file in the root LoQS directory.                     #
 #####################################################################################################################
 
-"""Helpers for building and saving NumPy `SeedSequence` streams."""
+"""Helpers for building and saving NumPy `SeedSequence` streams, and the
+counter-based `Philox` generators keyed by them."""
 
 from __future__ import annotations
 
@@ -51,6 +52,24 @@ def child_seed_sequence(parent: SeedSequence, *key: int) -> SeedSequence:
 def seed_word(seq: SeedSequence) -> int:
     """A 64-bit integer drawn from `seq`, for APIs that take only an integer."""
     return int(seq.generate_state(1, np.uint64)[0])
+
+
+def make_generator(seq: SeedSequence) -> np.random.Generator:
+    """A NumPy `Generator` on `Philox` (4x64), keyed by `seq`, counter at zero."""
+    return np.random.Generator(np.random.Philox(seq))
+
+
+def generator_state_to_dict(rng: np.random.Generator) -> dict[str, Any]:
+    """The saved form of a generator's state, which its setter takes back.
+
+    Philox's `uint64` arrays become lists of Python ints, since the encoders
+    can round arrays whose words span 2**63.
+    """
+    state: dict[str, Any] = dict(rng.bit_generator.state)
+    state["state"]["counter"] = state["state"]["counter"].tolist()
+    state["state"]["key"] = state["state"]["key"].tolist()
+    state["buffer"] = state["buffer"].tolist()
+    return state
 
 
 def seed_sequence_to_dict(seq: SeedSequence) -> dict[str, Any]:

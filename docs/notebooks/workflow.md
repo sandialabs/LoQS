@@ -331,7 +331,7 @@ program7 = QuantumProgram(
 
 A checkpointed run whose `History` keeps the state warns that every shot checkpoint will hold it. To silence the warning on purpose, use `warnings.filterwarnings("ignore", message=".*no_serialize_keys.*")`.
 
-A kept state also carries its random number generator through `write`/`read` and pickling, so a NumPy-based state (statevector or QSim) continues its stream exactly when read back. That adds about 60 to 330 bytes per stored state; files that keep no states don't change.
+A kept state also carries its random number generator through `write`/`read` and pickling, so a NumPy-based state (statevector or QSim) continues its stream exactly when read back. That adds about 80 to 360 bytes per stored state in HDF5 and gzipped JSON (an uncompressed `.json` file grows by about 1 KB per stored state); files that keep no states don't change.
 
 ```{note}
 STIM can't export its tableau simulator's RNG state, so a STIM state read back or unpickled restarts its tableau on a stream set by its seed and a restore count. Reading one file twice gives the same draws, but not the draws the original would have made next, and two snapshots of one state saved with no read-back between them (two frames of one shot, say) come back on the same stream, so don't treat their continuations as independent samples. To get the original draws, rerun the shot from the results' `root_seed`. An in-memory `copy()` of a STIM state does continue the original's stream.

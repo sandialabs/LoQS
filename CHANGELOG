@@ -7,8 +7,9 @@
   - **Root seed:** `default_base_seed` (an integer or a `SeedSequence`), else a seeded state in the initial `History`, else fresh entropy. `ProgramResults.root_seed` records it; pass it as `default_base_seed` to replay a run.
   - **Resume checks the root:** An unseeded run resumes on its stored root; a different `default_base_seed` (even with `force_resume`) or a pre-1.3.2 checkpoint is refused.
   - **Noise sweeps:** Point `i` runs on the child of `base_seed` keyed by `i`. Older sweep files still read.
+  - **State generator:** State backends draw from NumPy's Philox (counter-based, keyed by each state's `SeedSequence`) rather than PCG64; Stim's tableau keeps Stim's own generator.
   - **Instruction `"seed"`:** One integer per instruction call from its own stream, so repeated calls in a shot draw different values, now set in unseeded runs too; a state-building instruction (`"Init State"`) gets the state's `SeedSequence`.
-- **Saved states carry their RNG (#118, #195, @sserita):** NumPy-statevector, QSim and STIM states keep their generator through `write`/`read` and pickling; NumPy generators continue exactly, and STIM's tableau reseeds deterministically (Stim can't export it). LoQS 1.3.1 can't read a 1.3.2 file holding a NumPy-statevector state. Files that keep states grow by about 60 to 330 bytes per stored state (about 260 in the measured case); files that keep none don't change.
+- **Saved states carry their RNG (#118, #195, @sserita):** NumPy-statevector, QSim and STIM states keep their generator through `write`/`read` and pickling; NumPy generators continue exactly, and STIM's tableau reseeds deterministically (Stim can't export it). LoQS 1.3.1 can't read a 1.3.2 file holding a NumPy-statevector state. Files that keep states grow slightly (usually <1KB) per stored state.
 
 ### Removed
 - **`NoiseSweepRunner`'s `seed_stride` (#154, #195, @sserita):** Points get independent streams, so the stride and its `num_shots` check are gone.
