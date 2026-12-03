@@ -44,6 +44,7 @@ from loqs.internal.seeding import (
     INSTRUCTION_STREAM,
     STATE_STREAM,
     child_seed_sequence,
+    make_generator,
     seed_word,
 )
 from loqs.internal.serializable import Serializable
@@ -1392,7 +1393,7 @@ class StimEngine(Serializable):
                 for segment in entry.segments:
                     if isinstance(segment, _Choice):
                         if rng is None:
-                            rng = np.random.default_rng(
+                            rng = make_generator(
                                 child_seed_sequence(
                                     plan.root, shot_index, STATE_STREAM, 0
                                 )
