@@ -485,6 +485,9 @@ class TestRun:
         n = 10
         results = StimEngine().run(program, n, outputs=["seen"])
         assert np.array_equal(results["seen"], results["detectors"])
+        assert (
+            results.collect_shot_data("seen", -1) == results["seen"].tolist()
+        )
         assert len(decodes) < n
 
         replays.clear()
@@ -657,7 +660,7 @@ def _replayed(program, shots, collectors):
 def _track(patch_label, patches, seed):
     data = patches[patch_label].data
     data["rounds"] = data.get("rounds", 0) + 1
-    return Frame({"rounds": data["rounds"], "draw": seed})
+    return Frame({"rounds": data["rounds"], "draw": seed >> 1})
 
 
 def _readout(patch_label, patches, measurement_outcomes):
@@ -983,7 +986,15 @@ def _peek_stack(stack):
 
 
 def _draw(seed):
-    return Frame({"draw": seed})
+    return Frame({"draw": seed >> 1})
+
+
+def _big():
+    return Frame({"draw": 2**63 + 5})
+
+
+def _small():
+    return Frame({"draw": 1})
 
 
 _TAIL_CALL = 3
@@ -1088,6 +1099,24 @@ class TestFastPath:
         for a, b in zip(*runs):
             assert not np.array_equal(a[1:], b[:-1])
             assert not np.array_equal(a[:-1], b[1:])
+
+    def test_refuses_int_above_int64(self):
+        base = self._seed_reading_program(2, 1, reads=0)
+        steps = [
+            InstructionLabel(Instruction(_peek_stack, name="classical")),
+            InstructionLabel(Instruction(_big, name="Big")),
+            InstructionLabel(Instruction(_small, name="Small")),
+        ]
+        program = QuantumProgram.from_quantum_program(
+            base,
+            InstructionStack(list(base.instruction_stack) + steps),
+            default_noise_model=base.default_noise_model,
+        )
+        outputs = [
+            {"key": "draw", "indices": "all", "strip_none_entries": True}
+        ]
+        with pytest.raises(ValueError, match="draw"):
+            StimEngine().run(program, 2, outputs=outputs)
 
     def test_instruction_seed_per_call(self):
         # The setup holds a step that builds no state, after "Init State"
@@ -1246,6 +1275,10 @@ class TestFastPath:
             assert len(records) == shots
             for e, g in zip(expected, records):
                 _assert_record(e, g)
+            assert (
+                HistoryDataCollector.from_raw(col).collect(results) == expected
+            )
+        assert results.num_shots == per_shot.num_shots
         for i, rec in enumerate(results.records("measurements")):
             history = per_shot.shot_histories[i]
             assert np.array_equal(rec, _frame_records(history, qubits))

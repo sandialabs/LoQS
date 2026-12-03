@@ -1,9 +1,7 @@
 """Tester for loqs.core.historydatacollector"""
 
-import numpy as np
 import pytest
 
-from loqs.core import Frame, History, HistoryResults, OutputResults
 from loqs.core.historydatacollector import HistoryDataCollector
 
 _BUILT = HistoryDataCollector(key="logical_measurement")
@@ -86,46 +84,3 @@ class TestFromRaw:
     def test_from_raw_rejects(self, raw):
         with pytest.raises(TypeError):
             HistoryDataCollector.from_raw(raw)  # type: ignore
-
-
-class TestCollect:
-
-    def _make_results(self):
-        results = HistoryResults()
-        for i in range(3):
-            history = History(
-                history=[
-                    Frame({"val": i, "patch_label": "L0"}),
-                    Frame({"val": i + 10, "patch_label": "L1"}),
-                ]
-            )
-            results.add_shot(i, history)
-        return results
-
-    @pytest.mark.parametrize(
-        "kwargs",
-        [
-            {},
-            {
-                "indices": "all",
-                "frame_filter": {"patch_label": "L1"},
-                "strip_none_entries": True,
-            },
-        ],
-        ids=["default", "all_arguments"],
-    )
-    def test_collect(self, kwargs):
-        results = self._make_results()
-        hdc = HistoryDataCollector(key="val", **kwargs)
-        expected = results.collect_shot_data(
-            "val",
-            kwargs.get("indices", -1),
-            strip_none_entries=kwargs.get("strip_none_entries", False),
-            frame_filter=kwargs.get("frame_filter"),
-        )
-        assert hdc.collect(results) == expected
-
-    def test_refuses_output_results(self):
-        outputs = OutputResults({"val": np.arange(3)})
-        with pytest.raises(TypeError):
-            HistoryDataCollector(key="val").collect(outputs)

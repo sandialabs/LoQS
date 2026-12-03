@@ -13,12 +13,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias, cast
 
 from loqs.core.history import HistoryCollectDataIndexTypes
-from loqs.core.historyresults import HistoryResults
-from loqs.core.programresults import ProgramResults
 from loqs.internal.serializable import Serializable
+
+if TYPE_CHECKING:
+    from loqs.core.programresults import ProgramResults
 
 HistoryDataCollectorLike: TypeAlias = (
     "HistoryDataCollector | str | Mapping[str, object] | "
@@ -29,16 +30,18 @@ HistoryDataCollectorLike: TypeAlias = (
 A bare `list` is deliberately excluded: it instead means "combine several
 of these into one joined outcome per shot" wherever this alias is used in
 a `list[HistoryDataCollectorLike]` context, e.g.
-[](api:HistoryResults.collect_shot_data)'s callers in `loqs.tools`.
+[](api:ProgramResults.collect_shot_data)'s callers in `loqs.tools`.
 """
 
 
 @dataclass
 class HistoryDataCollector(Serializable):
-    """A recipe for pulling one series of values out of a [](api:HistoryResults).
+    """A recipe for pulling one series of values out of a [](api:ProgramResults).
 
-    Bundles the arguments to [](api:HistoryResults.collect_shot_data) into a
-    single, reusable object instead of a raw positional tuple.
+    Bundles the arguments to [](api:ProgramResults.collect_shot_data) into a
+    single, reusable object instead of a raw positional tuple. It reads
+    either kind of results: a [](api:HistoryResults) or an
+    [](api:OutputResults) that kept this collector.
     """
 
     _SERIALIZE_ATTRS: ClassVar[list[str]] = [
@@ -101,22 +104,20 @@ class HistoryDataCollector(Serializable):
         raise TypeError(f"Cannot cast {raw!r} to a HistoryDataCollector")
 
     def collect(self, program_results: ProgramResults) -> list:
-        """Collect this recipe's data from a [](api:HistoryResults)' shots.
+        """Collect this recipe's data from any [](api:ProgramResults).
 
-        Takes any [](api:ProgramResults) for callers' sake, but refuses one
-        that isn't a [](api:HistoryResults), since collecting needs full
-        histories.
+        A [](api:HistoryResults) reads its histories and an
+        [](api:OutputResults) its stored output; both give one entry per
+        shot (see [](api:ProgramResults.collect_shot_data)).
 
         Raises
         ------
-        TypeError
-            If `program_results` keeps only outputs.
+        KeyError
+            If an [](api:OutputResults) holds no output named `key`.
+        ValueError
+            If an [](api:OutputResults) kept the output under another
+            collector, or under none.
         """
-        if not isinstance(program_results, HistoryResults):
-            raise TypeError(
-                "Collecting shot data needs full histories (a HistoryResults), "
-                f"got an outputs-only {type(program_results).__name__}"
-            )
         result = program_results.collect_shot_data(
             self.key,
             self.indices,

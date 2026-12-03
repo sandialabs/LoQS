@@ -13,9 +13,13 @@ from __future__ import annotations
 
 import abc
 import warnings
+from collections import Counter
+from collections.abc import Mapping
 from typing import Any
 
 from numpy.random import SeedSequence
+
+from loqs.core.history import HistoryCollectDataIndexTypes
 
 from loqs.internal import Displayable
 from loqs.internal.seeding import (
@@ -36,8 +40,13 @@ class ProgramResults(Displayable, abc.ABC):
     accept any run's results. There are two kinds: [](api:HistoryResults)
     keeps every shot's full [](api:History) and is what
     [](api:QuantumProgram.run) returns, and [](api:OutputResults) keeps only
-    a run's declared outputs. Every kind has a `name`, a `num_shots` and a
-    `root_seed` (the root the run was seeded from, or None). Reading a file
+    a run's declared outputs. Every kind has a `name`, a `num_shots`, a
+    `root_seed` (the root the run was seeded from, or None) and
+    [](api:ProgramResults.collect_shot_data), the read of one output for
+    every shot. `num_shots` is the shots the run made on an
+    [](api:OutputResults); on a [](api:HistoryResults) it is the shots
+    asked for, or None when built by hand, so code that wants the shots
+    held uses `len(results.collect_shot_data(...))`. Reading a file
     with `ProgramResults.read` returns the kind that was stored.
 
     Building a `ProgramResults` directly is deprecated and will stop working
@@ -69,6 +78,57 @@ class ProgramResults(Displayable, abc.ABC):
     @abc.abstractmethod
     def num_shots(self) -> int | None:
         """The number of shots of the run."""
+
+    @abc.abstractmethod
+    def collect_shot_data(
+        self,
+        key: str,
+        indices: HistoryCollectDataIndexTypes,
+        strip_none_entries: bool = False,
+        return_counter: bool = False,
+        frame_filter: Mapping[str, object] | None = None,
+    ) -> list | Counter:
+        """Output `key` for every shot held, the read both kinds share.
+
+        The list has one entry per held shot, in shot order, shaped as
+        [](api:History.collect_data) shapes one shot: a value for an int
+        `indices`, else a list with one entry per selected frame. A
+        [](api:HistoryResults) reads its histories and returns the frames'
+        values as stored. An [](api:OutputResults) reads its stored output
+        and returns plain Python values (lists, ints, floats, bools), so a
+        1-D value is always a `list`, whatever sequence the frame held.
+
+        Parameters
+        ----------
+        key:
+            See `key` in [](api:History.collect_data)
+
+        indices:
+            See `indices` in [](api:History.collect_data)
+
+        strip_none_entries:
+            See `strip_none_entries` in [](api:History.collect_data)
+
+        return_counter:
+            Whether to return using a collections.Counter or not (default).
+
+        frame_filter:
+            See `frame_filter` in [](api:History.collect_data)
+
+        Returns
+        -------
+        list | Counter
+            One [](api:History.collect_data) output per shot.
+
+        Raises
+        ------
+        KeyError
+            If an [](api:OutputResults) holds no output named `key`.
+        ValueError
+            If an [](api:OutputResults) kept the output under a collector
+            other than the one these arguments make, or under none (read
+            it by name with `results[key]` or `records` then).
+        """
 
     def _get_encoding_attr(self, attr, ignore_no_serialize_flags=False):
         """The dict form of `root_seed`, or None; other attributes as usual."""

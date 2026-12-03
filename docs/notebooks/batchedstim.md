@@ -156,6 +156,12 @@ program = QuantumProgram(
 The measurement record, detectors and observables come with it. The DEM
 decoder runs once, on the whole detector array.
 
+The `OutputResults` remembers the collector each output was kept under. The
+same `HistoryDataCollector.collect(results)` or `results.collect_shot_data(...)`
+call that reads a `QuantumProgram.run` result therefore reads this one too, and
+gives the same per-shot values. Asking for an output that wasn't kept, or with
+another collector, raises an error instead of returning other data.
+
 ```{code-cell} ipython3
 shots = 100_000
 start = time.perf_counter()
@@ -222,8 +228,9 @@ print(np.array_equal(again["detectors"], replayed["detectors"]))
 
 ## Save the result
 
-Results write to HDF5 or JSON by file extension. Large arrays belong in HDF5,
-since the JSON file of the same result runs many times larger.
+Results write to HDF5 or JSON by file extension, with the collectors stored
+beside the arrays. Large arrays belong in HDF5, since the JSON file of the same
+result runs many times larger.
 
 ```{code-cell} ipython3
 import os
@@ -307,7 +314,10 @@ fast_time = (time.perf_counter() - start) / fast_shots
 
 lengths = [len(m) for m in fast.records("measurements")]
 repeats = [np.sum(r) for r in fast.records("total_rus_count")]
+flips = HistoryDataCollector.from_raw(outputs[0]).collect(fast)
 print("keys:", fast.keys(), "| detectors present:", "detectors" in fast)
+print("collected flips match the stored array:",
+      flips == fast["logical_measurement"].tolist())
 print(f"measurement record length: min {min(lengths)}, max {max(lengths)}")
 print("mean repeat count: %.3f +/- %.3f" % rate_and_error(repeats))
 print("logical flip rate: %.4f +/- %.4f"

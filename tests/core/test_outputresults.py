@@ -6,6 +6,7 @@ import pytest
 from numpy.random import SeedSequence
 
 from loqs.core import OutputResults, ProgramResults
+from loqs.core.historydatacollector import HistoryDataCollector
 from loqs.internal.seeding import seed_sequence_to_dict
 
 
@@ -29,6 +30,12 @@ def make_results():
         },
         name="test results",
         root_seed=SeedSequence(),
+        collectors=[
+            "scalar",
+            HistoryDataCollector(
+                "nested_ragged", "all", strip_none_entries=True
+            ),
+        ],
     )
 
 
@@ -53,6 +60,11 @@ class TestOutputResults:
 
         assert type(loaded) is OutputResults
         assert loaded.num_shots == results.num_shots == 3
+        assert loaded._collectors == results._collectors
+        assert loaded.collect_shot_data("scalar", -1) == [0.5, 1.5, 2.5]
+        assert loaded.collect_shot_data(
+            "nested_ragged", "all", strip_none_entries=True
+        ) == [[[1, 2], [3]], [], [[4, 5, 6]]]
         assert loaded.keys() == results.keys()
         for key in results.keys():
             assert loaded._values[key].dtype == results._values[key].dtype
@@ -69,6 +81,21 @@ class TestOutputResults:
         # Depth 2 records keep their inner boundaries
         assert [len(r) for r in loaded.records("nested_ragged")] == [2, 0, 1]
         assert [len(r) for r in loaded.records("nested_ragged")[0]] == [2, 1]
+
+    @pytest.mark.parametrize(
+        "key, indices",
+        [("missing", -1), ("scalar", 0), ("rect", -1)],
+        ids=["missing", "other-collector", "no-collector"],
+    )
+    def test_collect_refuses_other_data(self, key, indices):
+        results = make_results()
+        error = KeyError if key == "missing" else ValueError
+        with pytest.raises(error):
+            results.collect_shot_data(key, indices)
+
+    def test_collector_needs_its_output(self):
+        with pytest.raises(ValueError):
+            OutputResults({"a": np.arange(3)}, collectors=["b"])
 
     @pytest.mark.parametrize("key", ["ragged", "nested_ragged"])
     def test_ragged_getitem_raises(self, key):

@@ -12,7 +12,14 @@ import numpy as np
 import pytest
 from numpy.random import SeedSequence
 
-from loqs.core import HistoryResults, OutputResults, ProgramResults
+from loqs.core import (
+    Frame,
+    History,
+    HistoryResults,
+    OutputResults,
+    ProgramResults,
+)
+from loqs.core.historydatacollector import HistoryDataCollector
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -83,3 +90,56 @@ class TestProgramResults:
         assert results.num_shots == num_shots
         assert isinstance(results.root_seed, SeedSequence)
         assert results.root_seed.entropy == 7
+
+    @pytest.mark.parametrize(
+        "frames, output, kwargs",
+        [
+            (
+                [[{"v": 3}], [{"v": 1}], [{"v": 3}]],
+                np.array([3, 1, 3]),
+                {"indices": -1},
+            ),
+            (
+                [
+                    [{"v": 1, "p": "a"}, {"v": 2, "p": "b"}],
+                    [{"v": 3, "p": "a"}, {"v": 4, "p": "b"}],
+                    [{"v": 5, "p": "b"}, {"v": 6, "p": "b"}],
+                ],
+                [[2], [4], [5, 6]],
+                {"indices": "all", "frame_filter": {"p": "b"}},
+            ),
+            (
+                [
+                    [{"v": [1, 2]}, {"v": [3]}],
+                    [{"v": []}],
+                    [{"v": [4]}, {"x": 0}, {"v": [5, 6]}],
+                ],
+                [[[1, 2], [3]], [[]], [[4], [5, 6]]],
+                {"indices": "all", "strip_none_entries": True},
+            ),
+        ],
+        ids=["scalar", "per-frame", "ragged-nested"],
+    )
+    def test_kinds_agree_on_collect(self, frames, output, kwargs):
+        history = HistoryResults()
+        for i, shot in enumerate(frames):
+            history.add_shot(i, History(history=[Frame(f) for f in shot]))
+        collector = HistoryDataCollector("v", **kwargs)
+        outputs = OutputResults({"v": output}, collectors=[collector])
+
+        args = {
+            "strip_none_entries": kwargs.get("strip_none_entries", False),
+            "frame_filter": kwargs.get("frame_filter"),
+        }
+        expected = history.collect_shot_data("v", kwargs["indices"], **args)
+        assert collector.collect(history) == expected
+        assert collector.collect(outputs) == expected
+        assert (
+            outputs.collect_shot_data("v", kwargs["indices"], **args)
+            == expected
+        )
+        if kwargs["indices"] == -1:
+            counts = {"indices": -1, "return_counter": True}
+            assert outputs.collect_shot_data("v", **counts) == (
+                history.collect_shot_data("v", **counts)
+            )
