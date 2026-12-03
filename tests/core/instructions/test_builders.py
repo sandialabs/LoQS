@@ -244,8 +244,9 @@ class TestPauliFrameUpdated:
 
 class TestLookupDecoderInstruction:
     """The lookup decoder reads its syndrome from the history slice its
-    priorities name, XORs with the previous raw syndrome, applies the
-    table's correction to the frame, and reads the mapped qubit.
+    priorities name, XORs with the previous raw syndrome stored in the
+    same patch's data (so several patches decode independently), applies
+    the table's correction to the frame, and reads the mapped qubit.
     """
 
     @staticmethod
@@ -315,6 +316,120 @@ class TestLookupDecoderInstruction:
         assert decoded("decoded_error") == ["XI", "II", "XI"]
         # Corrections multiply into the frame: XI, XI * II, XI * XI
         assert decoded("new_pauli_frame") == ["XI", "XI", "II"]
+
+    def test_two_patches_diff_against_own_previous_syndrome(self):
+        decoder = builders.build_lookup_decoder_instruction(
+            lookup_table={"0": "II", "1": "XI"},
+            syndrome_labels=[("A0", -1, 0)],
+            raw_syndrome_frame_key="raw_syn",
+            diff_prev_syndrome=True,
+            name="Lookup",
+        )
+        code = QECCode({"Decode": decoder}, ["D0", "D1", "A0"], ["D0", "D1"])
+
+        def measure_both(b, c):
+            return Frame(
+                {
+                    "measurement_outcomes": MeasurementOutcomes(
+                        {"B0": [b], "C0": [c]}
+                    )
+                }
+            )
+
+        def measure(b, c):
+            return {"instruction": "Measure", "b": b, "c": c}
+
+        stack = [
+            {
+                "instruction": "Init Patch 2Q",
+                "new_patch_label": "L0",
+                "qubits": ["E0", "E1", "B0"],
+            },
+            {
+                "instruction": "Init Patch 2Q",
+                "new_patch_label": "L1",
+                "qubits": ["F0", "F1", "C0"],
+            },
+        ]
+        for b, c in [(1, 0), (1, 1), (0, 1)]:
+            stack += [
+                measure(b, c),
+                ("Decode", "L0"),
+                measure(b, c),
+                ("Decode", "L1"),
+            ]
+        program = QuantumProgram(
+            stack,
+            global_instructions={"Measure": Instruction(measure_both)},
+            patch_types={"2Q": code},
+            name="two patch lookup decoder test",
+        )
+        results = program.run()
+
+        def decoded(key):
+            return [
+                v
+                for v in results.collect_shot_data(key, "all")[0]
+                if v is not None
+            ]
+
+        # L0 reads 1, 1, 0 and L1 reads 0, 1, 1, interleaved; each diffs
+        # against its own previous syndrome only
+        assert decoded("raw_syn") == [[1], [0], [1], [1], [0], [1]]
+        assert decoded("syndrome_diff") == [[1], [0], [0], [1], [1], [0]]
+        assert decoded("decoded_error") == ["XI", "II", "II", "XI", "XI", "II"]
+        assert decoded("new_pauli_frame") == [
+            "XI",
+            "II",
+            "XI",
+            "XI",
+            "II",
+            "XI",
+        ]
+        patches = decoded("patches")[-1]
+        assert dict(patches["L0"].data) == {
+            "raw_syn": [0],
+            "raw_syn_diff": [1],
+        }
+        assert dict(patches["L1"].data) == {
+            "raw_syn": [1],
+            "raw_syn_diff": [0],
+        }
+        # Frame 3 (L0's first decode) keeps its data after later decodes
+        first = results.collect_shot_data("patches", "all")[0][3]
+        assert dict(first["L0"].data) == {"raw_syn": [1], "raw_syn_diff": [1]}
+        assert dict(first["L1"].data) == {}
+
+    def test_non_diffing_decoder_stores_raw_syndrome_for_diffing_one(self):
+        def decoder(diff):
+            return builders.build_lookup_decoder_instruction(
+                lookup_table={"0": "I", "1": "X"},
+                syndrome_labels=[("A0", -1, 0)],
+                raw_syndrome_frame_key="raw_syn",
+                diff_prev_syndrome=diff,
+            )
+
+        code = QECCode({}, ["Q0", "A0"], ["Q0"])
+        patches = PatchLayout({"L0": code.create_patch(["Q0", "A0"])})
+        outcomes = MeasurementOutcomes({"A0": [1]})
+        for diff in (False, True):
+            inst = decoder(diff)
+            frame = inst.apply(
+                patch_label="L0",
+                lookup_table=inst.data["lookup_table"],
+                syndrome_labels=inst.data["syndrome_labels"],
+                raw_syndrome_frame_key="raw_syn",
+                diff_prev_syndrome=diff,
+                patches=patches,
+                syndrome_outcomes=outcomes,
+            )
+            patches = frame["patches"]
+        # The diffing decoder diffs against the non-diffing one's syndrome
+        assert frame["syndrome_diff"] == [0]
+        assert dict(patches["L0"].data) == {
+            "raw_syn": [1],
+            "raw_syn_diff": [0],
+        }
 
 
 class TestErrorInjectionAcrossCircuitBackends:
