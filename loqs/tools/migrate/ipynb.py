@@ -254,6 +254,7 @@ def migrate_ipynb_source(
                         message=item.message,
                         cell=index,
                         kind=item.kind,
+                        api_version=item.api_version,
                     )
                 )
             for rewrite in result.rewrites:
@@ -289,6 +290,7 @@ def migrate_ipynb_source(
                     message=item.message,
                     cell=index,
                     kind=item.kind,
+                    api_version=item.api_version,
                 )
             )
         for rewrite in result.rewrites:

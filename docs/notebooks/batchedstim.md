@@ -20,8 +20,9 @@ kernelspec:
 [QuantumProgram.run](api:QuantumProgram.run) walks the instruction stack once
 per shot and returns a `History` for each, [StimEngine.run](api:StimEngine.run)
 returns only the outputs you declare, as one
-[OutputResults](api:OutputResults) holding an array per output with a leading
-shot axis.
+[OutputResults](api:OutputResults), the outputs-only kind of
+[ProgramResults](api:ProgramResults), holding an array per output with a
+leading shot axis.
 
 This tutorial needs `stim` and `pymatching` (the `stim` and `pymatching`
 extras), and the codepack section also needs `pygsti`. It builds a

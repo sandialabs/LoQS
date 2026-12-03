@@ -42,6 +42,7 @@ from .compiledprogram import CompiledProgram
 # After QECCodePatch
 from .quantumprogram import QuantumProgram
 from .programresults import ProgramResults
+from .historyresults import HistoryResults
 from .outputresults import OutputResults
 
 # After ProgramResults

@@ -144,6 +144,7 @@ def migrate_notebook_source(
                     line=item.line + code_start,
                     message=item.message,
                     kind=item.kind,
+                    api_version=item.api_version,
                 )
             )
         for rewrite in result.rewrites:

@@ -31,7 +31,7 @@ import pytest
 import loqs.internal
 from loqs.core import Frame, Instruction, QuantumProgram
 from loqs.core.history import History
-from loqs.core.programresults import ProgramResults
+from loqs.core.historyresults import HistoryResults
 from loqs.internal.encoder import HDF5Encoder, JSONEncoder
 from loqs.internal.encoder.hdf5encoder import _COLLAPSED_BLOB_NAME
 from loqs.internal.seeding import (
@@ -731,7 +731,7 @@ def run_shot_program(
     checkpoint_dir: Path,
     executor: InlineExecutor | None = None,
     resume: bool = False,
-) -> ProgramResults:
+) -> HistoryResults:
     """Run `build_shot_program()` checkpointed into `checkpoint_dir`, one
     shot per batch, serially or through `executor`."""
     return build_shot_program().run(
@@ -814,7 +814,7 @@ def _final_frame_signature(history: History) -> tuple[int, bool]:
 
 
 def shot_signature(
-    results: ProgramResults,
+    results: HistoryResults,
     num_shots: int = NUM_SHOTS,
     checkpoint_dir: Path | None = None,
 ) -> ShotSignature:
@@ -822,7 +822,7 @@ def shot_signature(
     through public access (`get_shot_history`, `shot_wall_clock_times`),
     asserting that the shot-history keys and the wall-clock keys each
     equal `range(num_shots)` exactly. With `checkpoint_dir`, also loads
-    that directory into a fresh `ProgramResults` and checks its keys the
+    that directory into a fresh `HistoryResults` and checks its keys the
     same way, which catches a stray key the store-backed read can't."""
     expected_keys = set(range(num_shots))
     assert set(results.shot_wall_clock_times) == expected_keys, (
@@ -844,7 +844,7 @@ def shot_signature(
         "get_shot_history returned None"
     )
     if checkpoint_dir is not None:
-        loaded = ProgramResults()
+        loaded = HistoryResults()
         loaded.load_checkpoint(checkpoint_dir=checkpoint_dir)
         assert set(loaded.shot_histories) == expected_keys, (
             f"on-disk shot history keys {sorted(loaded.shot_histories)} "
@@ -859,7 +859,7 @@ def shot_signature(
 
 
 def assert_shot_results_match(
-    results: ProgramResults,
+    results: HistoryResults,
     reference: ShotSignature,
     base_seed: Any = BASE_SEED,
     num_shots: int = NUM_SHOTS,
@@ -923,7 +923,7 @@ def assert_runner_matches(
     runner: NoiseSweepRunner, result, reference: RunnerReference
 ) -> None:
     """Compare a runner's returned results (`failure_rates`, `stderrs`)
-    with an uninterrupted run's, plus every kept item's `ProgramResults`
+    with an uninterrupted run's, plus every kept item's `HistoryResults`
     through the shot-level helper."""
     assert result.failure_rates == reference.failure_rates
     assert result.stderrs == reference.stderrs

@@ -129,7 +129,7 @@ SHOT_LAYOUT = StoreLayout(
     ),
     "parent_program",
 )
-"""Shot-level layout, as `ProgramResults` checkpoints today. Shot payloads
+"""Shot-level layout, as `HistoryResults` checkpoints today. Shot payloads
 reference the parent program stored in the canonical file."""
 
 ITEM_LAYOUT = StoreLayout(
@@ -1753,7 +1753,7 @@ class CheckpointStore(_ReadableStore):
         attr: str = "_program_results",
         layout: StoreLayout = SHOT_LAYOUT,
     ) -> _NestedStore:
-        """A read-only store over the `ProgramResults` held at `key` in
+        """A read-only store over the `HistoryResults` held at `key` in
         `attr`, found through this store's cached key index."""
         return _NestedStore(self, key, self._streamed(attr), layout)
 
@@ -1809,7 +1809,7 @@ class _PayloadView(_ReadOnlyStore):
 
 
 class _NestedStore(_ReadOnlyStore):
-    """A read-only view of a `ProgramResults`-like object stored as one
+    """A read-only view of a `HistoryResults`-like object stored as one
     entry of an enclosing store. Every entry counts, because the enclosing
     entry is committed. It holds no open handle between calls."""
 

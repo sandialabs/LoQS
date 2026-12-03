@@ -1,8 +1,9 @@
 """Tester for loqs.core.historydatacollector"""
 
+import numpy as np
 import pytest
 
-from loqs.core import Frame, History, ProgramResults
+from loqs.core import Frame, History, HistoryResults, OutputResults
 from loqs.core.historydatacollector import HistoryDataCollector
 
 _BUILT = HistoryDataCollector(key="logical_measurement")
@@ -90,7 +91,7 @@ class TestFromRaw:
 class TestCollect:
 
     def _make_results(self):
-        results = ProgramResults()
+        results = HistoryResults()
         for i in range(3):
             history = History(
                 history=[
@@ -123,3 +124,8 @@ class TestCollect:
             frame_filter=kwargs.get("frame_filter"),
         )
         assert hdc.collect(results) == expected
+
+    def test_refuses_output_results(self):
+        outputs = OutputResults({"val": np.arange(3)})
+        with pytest.raises(TypeError):
+            HistoryDataCollector(key="val").collect(outputs)

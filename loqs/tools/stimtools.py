@@ -39,7 +39,7 @@ from loqs.backends.reps import (
     convert as convert_rep,
 )
 from loqs.backends.state.stimstate import STIMQuantumState
-from loqs.core import Frame, Instruction, ProgramResults
+from loqs.core import Frame, HistoryResults, Instruction, ProgramResults
 
 # Per instrument name: (basis, measures, resets)
 _INSTRUMENTS = {
@@ -315,7 +315,7 @@ def stim_record_from_outcomes(
         [](api:STIMPhysicalCircuit) so its qubit labels match the run's.
 
     outcomes:
-        A [](api:ProgramResults), or a sequence of shots. Each shot is a
+        A [](api:HistoryResults), or a sequence of shots. Each shot is a
         mapping from qubit label to outcomes, or a sequence of such mappings
         (or `None`) with one per frame; the outcomes are joined in frame
         order.
@@ -327,6 +327,9 @@ def stim_record_from_outcomes(
 
     Raises
     ------
+    TypeError
+        If `outcomes` is a [](api:ProgramResults) that keeps only outputs.
+
     ValueError
         If a qubit's number of outcomes differs from the circuit's, or a
         qubit the circuit never measures has outcomes.
@@ -337,7 +340,14 @@ def stim_record_from_outcomes(
     """
     if not isinstance(circuit, STIMPhysicalCircuit):
         circuit = STIMPhysicalCircuit(circuit, suppress_tick_warning=True)
-    if isinstance(outcomes, ProgramResults):
+    if isinstance(outcomes, ProgramResults) and not isinstance(
+        outcomes, HistoryResults
+    ):
+        raise TypeError(
+            "Rebuilding a record needs full histories (a HistoryResults), "
+            f"got an outputs-only {type(outcomes).__name__}"
+        )
+    if isinstance(outcomes, HistoryResults):
         all_shots: Any = outcomes.collect_shot_data(
             "measurement_outcomes", "all"
         )

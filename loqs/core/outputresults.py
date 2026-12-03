@@ -19,19 +19,15 @@ from numpy.typing import NDArray
 
 from numpy.random import SeedSequence
 
-from loqs.core.programresults import _seed_from_stored
-from loqs.internal import Displayable
-from loqs.internal.seeding import (
-    as_seed_sequence,
-    seed_sequence_to_dict,
-)
+from loqs.core.programresults import ProgramResults, _seed_from_stored
+from loqs.internal.seeding import as_seed_sequence
 
 
-class OutputResults(Displayable):
+class OutputResults(ProgramResults):
     """The declared outputs of a run, one entry per shot, and nothing else.
 
     It keeps only a run's declared outputs, with no per-shot
-    [](api:History), so it is the outputs-only counterpart of
+    [](api:History), so it is the outputs-only kind of
     [](api:ProgramResults). Each output has a depth, the nesting of one
     shot's record: 0 is a scalar, 1 a 1-D array, and 2 a list of 1-D
     arrays (such as one per frame). Outputs are given either as dense
@@ -119,13 +115,6 @@ class OutputResults(Displayable):
         counts = {k: len(o) - 1 for k, o in self._offsets.items()}
         if len(set(counts.values())) > 1:
             raise ValueError(f"Outputs have different shot counts: {counts}")
-
-    def _get_encoding_attr(self, attr, ignore_no_serialize_flags=False):
-        """The dict form of `root_seed`, or None; other attributes as usual."""
-        if attr == "root_seed":
-            seq = self.root_seed
-            return None if seq is None else seed_sequence_to_dict(seq)
-        return super()._get_encoding_attr(attr, ignore_no_serialize_flags)
 
     @staticmethod
     def _from_dense(key: str, out: NDArray):

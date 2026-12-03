@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar, TypeAlias, cast
 
 from loqs.core.history import HistoryCollectDataIndexTypes
+from loqs.core.historyresults import HistoryResults
 from loqs.core.programresults import ProgramResults
 from loqs.internal.serializable import Serializable
 
@@ -28,15 +29,15 @@ HistoryDataCollectorLike: TypeAlias = (
 A bare `list` is deliberately excluded: it instead means "combine several
 of these into one joined outcome per shot" wherever this alias is used in
 a `list[HistoryDataCollectorLike]` context, e.g.
-[](api:ProgramResults.collect_shot_data)'s callers in `loqs.tools`.
+[](api:HistoryResults.collect_shot_data)'s callers in `loqs.tools`.
 """
 
 
 @dataclass
 class HistoryDataCollector(Serializable):
-    """A recipe for pulling one series of values out of a [](api:ProgramResults).
+    """A recipe for pulling one series of values out of a [](api:HistoryResults).
 
-    Bundles the arguments to [](api:ProgramResults.collect_shot_data) into a
+    Bundles the arguments to [](api:HistoryResults.collect_shot_data) into a
     single, reusable object instead of a raw positional tuple.
     """
 
@@ -100,11 +101,22 @@ class HistoryDataCollector(Serializable):
         raise TypeError(f"Cannot cast {raw!r} to a HistoryDataCollector")
 
     def collect(self, program_results: ProgramResults) -> list:
-        """Collect this recipe's data from a [](api:ProgramResults)' shots.
+        """Collect this recipe's data from a [](api:HistoryResults)' shots.
 
-        Scoped to [](api:ProgramResults) since that is the only thing any
-        current caller needs.
+        Takes any [](api:ProgramResults) for callers' sake, but refuses one
+        that isn't a [](api:HistoryResults), since collecting needs full
+        histories.
+
+        Raises
+        ------
+        TypeError
+            If `program_results` keeps only outputs.
         """
+        if not isinstance(program_results, HistoryResults):
+            raise TypeError(
+                "Collecting shot data needs full histories (a HistoryResults), "
+                f"got an outputs-only {type(program_results).__name__}"
+            )
         result = program_results.collect_shot_data(
             self.key,
             self.indices,

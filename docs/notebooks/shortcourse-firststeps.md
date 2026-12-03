@@ -29,7 +29,7 @@ A rough analogy of pyGSTi $\rightarrow$ LoQS concepts:
 | Flag for how to store state | Evotype | N/A | GateRep/InstrumentRep |
 | Record of states after every operator | N/A | N/A | History (list of Frames) |
 | Thing with the `.run()` | Protocols (e.g. GST) | N/A | QuantumProgram |
-| Output of `.run()` | ModelEstimateResults | N/A | ProgramResults |
+| Output of `.run()` | ModelEstimateResults | N/A | HistoryResults |
 | Quickstart for operation mapping object| Modelpack | N/A | Codepack |
 
 With this in mind and the documentation available, let's dive straight in!

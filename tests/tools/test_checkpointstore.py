@@ -16,7 +16,7 @@ import pytest
 
 from loqs.core import Frame, Instruction, QuantumProgram
 from loqs.core.history import History
-from loqs.core.programresults import ProgramResults
+from loqs.core.historyresults import HistoryResults
 from loqs.internal import checkpointstore
 from loqs.internal.checkpointstore import (
     COMMIT_MARKER_ATTR,
@@ -68,8 +68,8 @@ def histories() -> dict[int, History]:
     return {i: results.get_shot_history(i) for i in range(6)}
 
 
-def _shot_results(histories, keys, **kwargs) -> ProgramResults:
-    return ProgramResults(
+def _shot_results(histories, keys, **kwargs) -> HistoryResults:
+    return HistoryResults(
         shot_histories={k: histories[k] for k in keys},
         shot_wall_clock_times={k: 0.5 + k for k in keys},
         num_shots=6,
@@ -184,7 +184,7 @@ def test_snapshot_interrupt_sweep(tmp_path, histories):
             with pytest.raises(KeyboardInterrupt):
                 store.write_snapshot(new)
         try:
-            read = ProgramResults.read(store.canonical_path)
+            read = HistoryResults.read(store.canonical_path)
             ok = sorted(read.shot_histories) == [0]
             ok = ok and _read_marker(store.canonical_path) == {
                 n: 1 for n in STREAMED
@@ -211,7 +211,7 @@ def test_snapshot_round_trip(tmp_path, histories, shots):
     assert _read_marker(store.canonical_path) == {
         n: len(shots) for n in STREAMED
     }
-    loaded = ProgramResults.read(store.canonical_path)
+    loaded = HistoryResults.read(store.canonical_path)
     assert sorted(loaded.shot_histories) == shots
     for key, history in loaded.shot_histories.items():
         assert _final_frame_signature(history)[0] == shot_seed(key)
@@ -313,7 +313,7 @@ def test_memory_store_basics():
     with pytest.raises(ValueError):
         store.put_batch({0: {"bogus": 1}})
     assert store.consolidate() == ()
-    assert store.write_snapshot(ProgramResults()) is None
+    assert store.write_snapshot(HistoryResults()) is None
     with pytest.raises(TypeError):
         store.nested(1)
 
@@ -359,7 +359,7 @@ def test_collision_rule_first_committed_wins(tmp_path, histories):
     """The same key in the canonical file and two payloads is always read
     from the canonical copy, else from the lower-named payload."""
     store = CheckpointStore(tmp_path, SHOT_LAYOUT)
-    canonical = ProgramResults(
+    canonical = HistoryResults(
         shot_histories={0: histories[0]},
         shot_wall_clock_times={0: 10.0},
         num_shots=6,
@@ -563,7 +563,7 @@ def _write_as_fresh_process(store, histories) -> None:
     """A canonical file whose shot 1 references sources in shot 0, with
     cache IDs restarting at 0 as in a new process."""
     HDF5Encoder.ENCODE_ID = 0
-    store.write_snapshot(ProgramResults(num_shots=6))
+    store.write_snapshot(HistoryResults(num_shots=6))
     store.put_batch(_shot_entries(histories, [0, 1]), encode_cache={})
 
 
@@ -630,7 +630,7 @@ def test_interrupted_read_leaves_no_placeholders(
     decoding shot 0 must not leave shot 1 resolving them to the
     placeholders the cut-short decode left in the store's cache."""
     store = CheckpointStore(tmp_path, SHOT_LAYOUT)
-    store.write_snapshot(ProgramResults(num_shots=6))
+    store.write_snapshot(HistoryResults(num_shots=6))
     store.put_batch(_shot_entries(histories, [0, 1]), encode_cache={})
     expected = Serializable._serial_hash(store.get(1))
     real_decode = Serializable.decode
@@ -732,7 +732,7 @@ def test_nested_view_reads_kept_results(tmp_path, histories):
     for call in (
         lambda: view.put_batch({}),
         lambda: view.consolidate(),
-        lambda: view.write_snapshot(ProgramResults()),
+        lambda: view.write_snapshot(HistoryResults()),
         lambda: view.nested(0),
     ):
         with pytest.raises(TypeError):
@@ -793,7 +793,7 @@ def _state_problems(store, histories, count) -> list[str]:
             problems.append(
                 f"lengths {_physical_lengths(store.canonical_path)}"
             )
-        read = cast(ProgramResults, ProgramResults.read(store.canonical_path))
+        read = cast(HistoryResults, HistoryResults.read(store.canonical_path))
         if sorted(read.shot_histories) != expected:
             problems.append(f"read keys {sorted(read.shot_histories)}")
         for key, history in read.shot_histories.items():
@@ -950,7 +950,7 @@ def test_error_partway_through_a_batch_then_good_batch(tmp_path, histories):
     """A batch that fails on a too-wide string leaves nothing visible, and
     a later batch sharing the encode cache still decodes."""
     store = CheckpointStore(tmp_path, _WIDTH_LAYOUT)
-    store.write_snapshot(ProgramResults())
+    store.write_snapshot(HistoryResults())
     cache: dict = {}
     store.put_batch(
         {0: {"hist": histories[0], "label": "ab"}}, encode_cache=cache
@@ -978,7 +978,7 @@ def test_error_partway_through_a_batch_then_good_batch(tmp_path, histories):
 
 def test_consolidate_dedups_per_attr(tmp_path, histories):
     store = CheckpointStore(tmp_path, ITEM_LAYOUT)
-    store.write_snapshot(ProgramResults())
+    store.write_snapshot(HistoryResults())
     # The runner puts a reduced result in before its other attrs arrive.
     store.put_batch({0: {"results": histories[0]}})
     store.put_batch(
@@ -1063,14 +1063,14 @@ def test_append_keeps_decode_cache_and_pickles(tmp_path, histories):
 
 def test_shot_level_round_trip(tmp_path, histories):
     store = CheckpointStore(tmp_path, SHOT_LAYOUT)
-    store.write_snapshot(ProgramResults(num_shots=6))
+    store.write_snapshot(HistoryResults(num_shots=6))
     store.put_batch(_shot_entries(histories, [0, 1]))
     store.put_batch(_shot_entries(histories, [2, 3]), worker_id="host_1")
     store.put_batch(_shot_entries(histories, [4, 5]), worker_id="host_2")
     assert store.consolidate() == (2, 3, 4, 5)
     assert store.payload_paths() == []
 
-    read = ProgramResults.read(store.canonical_path)
+    read = HistoryResults.read(store.canonical_path)
     assert sorted(read.shot_histories) == list(range(6))
     assert sorted(read.shot_wall_clock_times) == list(range(6))
     for key in range(6):
@@ -1263,7 +1263,7 @@ def test_read_config_rebuilds_without_decoding_kept_results(
         raise AssertionError("a kept result was decoded")
 
     monkeypatch.setattr(
-        ProgramResults, "_from_decoded_attrs", classmethod(fail)
+        HistoryResults, "_from_decoded_attrs", classmethod(fail)
     )
     config = store.read_config()
     assert type(config) is type(runner)
@@ -1291,7 +1291,7 @@ def test_payload_view_reads_one_file(tmp_path, histories):
     for call in (
         lambda: view.put_batch({}),
         lambda: view.consolidate(),
-        lambda: view.write_snapshot(ProgramResults()),
+        lambda: view.write_snapshot(HistoryResults()),
         lambda: view.nested(0),
         lambda: view.payload_view(path),
     ):
@@ -1498,7 +1498,7 @@ def _program_snapshot(directory, program, num_shots=4) -> CheckpointStore:
     store = CheckpointStore(directory, SHOT_LAYOUT)
     as_fresh_process()
     store.write_snapshot(
-        ProgramResults(parent_program=program, num_shots=num_shots)
+        HistoryResults(parent_program=program, num_shots=num_shots)
     )
     return store
 
@@ -1619,7 +1619,7 @@ def test_consolidate_carries_no_object_ids_between_payloads(
     from loqs.core.recordables.patchlayout import PatchRelation
 
     program = build_tagged_program()
-    results = ProgramResults(
+    results = HistoryResults(
         parent_program=program,
         checkpoint_enabled=True,
         checkpoint_dir=tmp_path,
