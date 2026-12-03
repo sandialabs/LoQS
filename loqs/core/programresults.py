@@ -96,7 +96,9 @@ class ProgramResults(Displayable, abc.ABC):
         [](api:HistoryResults) reads its histories and returns the frames'
         values as stored. An [](api:OutputResults) reads its stored output
         and returns plain Python values (lists, ints, floats, bools), so a
-        1-D value is always a `list`, whatever sequence the frame held.
+        1-D value is always a `list`, whatever sequence the frame held (a
+        [](api:StimEngine) run refuses a tuple, so one never reads back
+        as a list).
 
         Parameters
         ----------

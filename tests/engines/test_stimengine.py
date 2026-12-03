@@ -997,6 +997,10 @@ def _small():
     return Frame({"draw": 1})
 
 
+def _pair():
+    return Frame({"draw": (0, 1)})
+
+
 _TAIL_CALL = 3
 """The tail's call index in `_outcome_dependent_program(branch=False)`:
 after the circuit step, the composite and the circuit, which are calls 0 to 2
@@ -1106,6 +1110,23 @@ class TestFastPath:
             InstructionLabel(Instruction(_peek_stack, name="classical")),
             InstructionLabel(Instruction(_big, name="Big")),
             InstructionLabel(Instruction(_small, name="Small")),
+        ]
+        program = QuantumProgram.from_quantum_program(
+            base,
+            InstructionStack(list(base.instruction_stack) + steps),
+            default_noise_model=base.default_noise_model,
+        )
+        outputs = [
+            {"key": "draw", "indices": "all", "strip_none_entries": True}
+        ]
+        with pytest.raises(ValueError, match="draw"):
+            StimEngine().run(program, 2, outputs=outputs)
+
+    def test_refuses_tuple_output(self):
+        base = self._seed_reading_program(2, 1, reads=0)
+        steps = [
+            InstructionLabel(Instruction(_peek_stack, name="classical")),
+            InstructionLabel(Instruction(_pair, name="Pair")),
         ]
         program = QuantumProgram.from_quantum_program(
             base,
