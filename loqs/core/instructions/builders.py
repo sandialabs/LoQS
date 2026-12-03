@@ -27,7 +27,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 import inspect as ins
 import numpy as np
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from loqs.backends import is_backend_available, propagate_state
 from loqs.backends.circuit import BasePhysicalCircuit
@@ -37,7 +37,6 @@ from loqs.backends.model import (
 )
 from loqs.backends.state import BaseQuantumState
 from loqs.core.frame import Frame
-from loqs.core.history import History
 from loqs.core.instructions import Instruction
 from loqs.core.instructions.instruction import DEFAULT_PRIORITIES, KwargDict
 from loqs.core.instructions.instructionlabel import (
@@ -280,10 +279,27 @@ def build_lookup_decoder_instruction(
     - `patches`, usually from the previous frame
     - `syndrome_outcomes`, an alias for `measurement_outcomes`
       from the previous frames
-    - `history`, usually from the `QuantumProgram`
 
-    It returns a `Frame` with a `PatchLayout` that has an updated `PauliFrame`,
-    the raw syndrome, and some other debugging information.
+    The apply function takes no `history`: the previous syndrome comes
+    from the patch.
+
+    The decoder diffs each syndrome against the previous raw syndrome of
+    the same patch, which is kept in that patch's `data`, so patches
+    do not affect each other. A patch's first decode diffs against nothing
+    (the diff is the raw syndrome).
+
+    It returns a `Frame` with a `PatchLayout` that has an updated `PauliFrame`
+    and patch `data`, the raw syndrome, and some other debugging information.
+    The decoded patch's `data` gets two keys:
+
+    - `raw_syndrome_frame_key`: the raw syndrome, on every decode. This
+      includes a decoder with `diff_prev_syndrome=False`, so a later
+      diffing decoder with the same key on that patch diffs against it.
+    - `raw_syndrome_frame_key` plus `_diff`: the syndrome diff, only
+      when `diff_prev_syndrome` is True.
+
+    The frame also holds `prev_syndrome_frame`, kept for compatibility and
+    always `None`.
 
     There is a map qubits function, which maps the `syndrome_labels`.
 
@@ -303,8 +319,8 @@ def build_lookup_decoder_instruction(
         correspond to which syndrome bit
 
     raw_syndrome_frame_key:
-        The key to use in the output Frame for the raw syndrome information,
-        as well as the key used when searching for previous syndrome information.
+        The key to use for the raw syndrome information, both in the output
+        Frame and in the decoded patch's `data`.
 
     diff_prev_syndrome:
         Whether to do a bitwise XOR to the previous syndrome (True, default)
@@ -319,7 +335,7 @@ def build_lookup_decoder_instruction(
 
     Examples
     --------
-    >>> from loqs.core import History, QECCode
+    >>> from loqs.core import QECCode
     >>> from loqs.core.recordables import PatchLayout, MeasurementOutcomes, QECCodePatch
     >>> from loqs.core.instructions.builders import build_lookup_decoder_instruction
     >>> inst = build_lookup_decoder_instruction(
@@ -334,7 +350,6 @@ def build_lookup_decoder_instruction(
     >>> patch = QECCodePatch(code, ["Q0"], "I")
     >>> patches = PatchLayout({"L0": patch})
     >>> outcomes = MeasurementOutcomes({"A0": [0]})
-    >>> history = History()
     >>> f = inst.apply(
     ...     patch_label="L0",
     ...     lookup_table=inst.data["lookup_table"],
@@ -342,8 +357,7 @@ def build_lookup_decoder_instruction(
     ...     raw_syndrome_frame_key=inst.data["raw_syndrome_frame_key"],
     ...     diff_prev_syndrome=inst.data["diff_prev_syndrome"],
     ...     patches=patches,
-    ...     syndrome_outcomes=outcomes,
-    ...     history=history
+    ...     syndrome_outcomes=outcomes
     ... )
     >>> f["decoded_error"]
     'I'
@@ -365,7 +379,6 @@ def build_lookup_decoder_instruction(
         diff_prev_syndrome: bool,
         patches: PatchLayout,
         syndrome_outcomes: list[MeasurementOutcomes] | MeasurementOutcomes,
-        history: History,
     ) -> Frame:
         """Apply lookup table decoder instruction.
 
@@ -385,8 +398,6 @@ def build_lookup_decoder_instruction(
             Dictionary of patches containing Pauli frames.
         syndrome_outcomes : list[MeasurementOutcomes] | MeasurementOutcomes
             Measurement outcomes from previous frames.
-        history : History
-            History of previous frames for reference.
 
         Returns
         -------
@@ -406,25 +417,10 @@ def build_lookup_decoder_instruction(
             outcome = frame_outcomes[synlbl.qubit_label][synlbl.outcome_idx]
             syndrome.append(outcome)
 
-        # We need to diff against the last measured syndrome to see if anything has flipped
-        # First, find the last time we measured a syndrome with this tag
-        # TODO: This will not distinguish tags between patches. We have the history,
-        # so can figure it out by comparing patch_labels and patch objects
-        # but punting on this for now. Need to fix before production 2Q runs
+        # Diff against this patch's own previous raw syndrome, if it has one
         prev_syndrome: list[int] | None = None
-        prev_frame_info = None
         if diff_prev_syndrome:
-            for i, frame in enumerate(history[::-1]):
-                prev_syndrome_raw = frame.get(raw_syndrome_frame_key, None)
-                if prev_syndrome_raw is None:
-                    continue
-                assert isinstance(prev_syndrome_raw, list)
-                assert all([isinstance(i, int) for i in prev_syndrome_raw])
-                prev_syndrome = cast(list[int], prev_syndrome_raw)
-
-                # If we got one, record logging info and break
-                prev_frame_info = (frame.log, -i - 1)
-                break
+            prev_syndrome = patch.data.get(raw_syndrome_frame_key)
 
         # If we have a previous syndrome, XOR it to get the diff
         if prev_syndrome is None:
@@ -445,7 +441,13 @@ def build_lookup_decoder_instruction(
 
         # Update patches
         new_patches = patches.copy()
-        new_patches[patch_label] = patch.copy(pauli_frame=new_pauli_frame)
+        new_patch = patch.copy(pauli_frame=new_pauli_frame)
+        new_patch.data[raw_syndrome_frame_key] = list(syndrome)
+        if diff_prev_syndrome:
+            new_patch.data[f"{raw_syndrome_frame_key}_diff"] = list(
+                syndrome_diff
+            )
+        new_patches[patch_label] = new_patch
 
         frame = Frame(
             {
@@ -460,7 +462,7 @@ def build_lookup_decoder_instruction(
         if diff_prev_syndrome:
             frame = frame.update(
                 {
-                    "prev_syndrome_frame": prev_frame_info,
+                    "prev_syndrome_frame": None,
                     "syndrome_diff": syndrome_diff,
                 }
             )
