@@ -16,7 +16,7 @@ from loqs.backends.state import BaseQuantumState
 from loqs.core.instructions import builders
 from loqs.core import Instruction, QuantumProgram
 from loqs.core.frame import Frame
-from loqs.core.programresults import ProgramResults
+from loqs.core.historyresults import HistoryResults
 from loqs.internal.checkpointstore import (
     SHOT_LAYOUT,
     CheckpointReadError,
@@ -208,6 +208,7 @@ class TestQuantumProgram:
         )
 
         program_results = program.run()
+        assert type(program_results) is HistoryResults
 
         assert len(program_results.shot_histories) == 1
         assert len(program_results.shot_histories[0]) > 0
@@ -672,7 +673,7 @@ class TestResumeFromCheckpoint:
         checkpoint_dir.mkdir()
 
         # Create results.h5 with program config (must match run() defaults)
-        ProgramResults(
+        HistoryResults(
             name="Config snapshot",
             parent_program=program,
             num_shots=6,
@@ -685,7 +686,7 @@ class TestResumeFromCheckpoint:
         # Stage a partial checkpoint: shots {0,1} and {4,5} done, {2,3}
         # missing (checkpoint_batch_size=2, num_shots=6)
         for shot_idx in [0, 1, 4, 5]:
-            results_worker = ProgramResults(name=f"Worker {shot_idx}")
+            results_worker = HistoryResults(name=f"Worker {shot_idx}")
             history = History()
             history.append(
                 Frame({"counter": shot_seed(shot_idx, 0, call=1) + 1})
@@ -729,7 +730,7 @@ class TestResumeFromCheckpoint:
         checkpoint_dir.mkdir()
 
         # Stage a fresh results.h5 with the config but no shot data
-        ProgramResults(
+        HistoryResults(
             name="Config snapshot",
             parent_program=program,
             num_shots=4,
@@ -739,7 +740,7 @@ class TestResumeFromCheckpoint:
         )
 
         for worker_id, shots in (("w0", [0, 1]), ("w1", [2, 3])):
-            results_worker = ProgramResults()
+            results_worker = HistoryResults()
             for shot_idx in shots:
                 history = History()
                 history.append(
@@ -864,11 +865,11 @@ class TestResumeFromCheckpoint:
         program = _build_seeded_counter_program()
         with monkeypatch.context() as patch:
             patch.setattr(
-                ProgramResults,
+                HistoryResults,
                 "_SERIALIZE_ATTRS",
                 [
                     a
-                    for a in ProgramResults._SERIALIZE_ATTRS
+                    for a in HistoryResults._SERIALIZE_ATTRS
                     if a != "root_seed"
                 ],
             )
@@ -884,7 +885,7 @@ class TestResumeFromCheckpoint:
                 checkpoint_dir=tmp_path,
             )
 
-        loaded = ProgramResults()
+        loaded = HistoryResults()
         loaded.load_checkpoint(checkpoint_dir=tmp_path)
         assert loaded.root_seed is None
         assert loaded.collect_shot_data("counter", -1) == _counters(3)
@@ -901,7 +902,7 @@ class TestResumeFromCheckpoint:
                 verbose=False,
             )
         monkeypatch.undo()
-        stored = ProgramResults()
+        stored = HistoryResults()
         stored.load_checkpoint(checkpoint_dir=tmp_path)
 
         results = program.run(
@@ -946,7 +947,7 @@ class TestResumeFromCheckpoint:
         raises before any shot is computed."""
         program = _build_seeded_counter_program()
         program.run(num_shots=2, checkpoint=True, checkpoint_dir=tmp_path)
-        extra = ProgramResults()
+        extra = HistoryResults()
         history = History()
         history.append(Frame({"counter": 3}))
         extra.add_shot(2, history)
@@ -1124,7 +1125,7 @@ def test_checkpoint_state_dropped_unless_kept(case, tmp_path):
             w for w in recorded if "no_serialize_keys" in str(w.message)
         ]
 
-    loaded = ProgramResults()
+    loaded = HistoryResults()
     loaded.load_checkpoint(checkpoint_dir=checkpoint_dir)
     shots = loaded.shot_histories
     assert len(shots) == 2

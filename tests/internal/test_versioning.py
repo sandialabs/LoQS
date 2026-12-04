@@ -40,6 +40,10 @@ class TestVersionBoundHandling:
     def test_unregistered_future_version_rejected(self):
         from loqs.internal.encoder.jsonencoder import JSONEncoder
 
-        too_new = {"encode_type": "primitive", "version": 3, "value": 42}
+        too_new = {
+            "encode_type": "primitive",
+            "version": SERIALIZATION_VERSION + 1,
+            "value": 42,
+        }
         with pytest.raises(DecodableVersionError):
             JSONEncoder.decode_primitive(too_new)

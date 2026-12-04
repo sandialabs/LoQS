@@ -40,7 +40,7 @@ from _shared_checkpoint_test_helpers import (
 )
 from loqs.core import Instruction
 from loqs.core.history import History
-from loqs.core.programresults import ProgramResults
+from loqs.core.historyresults import HistoryResults
 from loqs.core.quantumprogram import QuantumProgram
 from loqs.internal.checkpointstore import (
     COMMIT_MARKER_ATTR,
@@ -297,7 +297,7 @@ def test_resume_in_a_fresh_process_reuses_no_cache_id(
     for i in range(num_shots):
         fresh = CheckpointStore(tmp_path, SHOT_LAYOUT)
         assert problems(fresh.get(i)) == (shot_seed(i), (True, TAG_NAME))
-    loaded = ProgramResults()
+    loaded = HistoryResults()
     loaded.load_checkpoint(checkpoint_dir=tmp_path)
     for i in range(num_shots):
         assert problems(loaded.shot_histories[i]) == (
@@ -446,7 +446,7 @@ def test_plain_read_past_the_commit_marker_raises(
     simulate_process_death()
     _lower_commit_marker(canonical, 1)
 
-    reader: Any = ProgramResults if level == "shot" else NoiseSweepRunner
+    reader: Any = HistoryResults if level == "shot" else NoiseSweepRunner
     with pytest.raises(CheckpointReadError) as excinfo:
         reader.read(canonical)
     assert Path(excinfo.value.path) == canonical

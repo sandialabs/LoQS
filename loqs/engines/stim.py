@@ -158,6 +158,7 @@ class _Resolved:
 
 
 _NUMERIC_KINDS = "biuf"
+_INT64_MAX = int(np.iinfo(np.int64).max)
 
 
 def _stim_text(compiled: CompiledProgram) -> str:
@@ -902,8 +903,9 @@ class StimEngine(Serializable):
 
         Returns the record, a numpy scalar (depth 0), a 1-D array (depth 1)
         or a list of 1-D arrays (depth 2), and its depth. Raises
-        `ValueError` for an entry that isn't numeric, or a record whose
-        depth isn't `res.depth` once that is set.
+        `ValueError` for an entry that is a tuple, isn't numeric or holds
+        an integer above int64's maximum, or a record whose depth isn't
+        `res.depth` once that is set.
         """
         col = res.collector
         entries = [
@@ -914,11 +916,23 @@ class StimEngine(Serializable):
             entries = [e for e in entries if e is not None]
         arrays = []
         for e in entries:
+            # Refused only so an `OutputResults` reads back the same values
+            # as a `HistoryResults` (a tuple would come back as a list).
+            if isinstance(e, tuple):
+                raise ValueError(
+                    f"Output {name!r} has a tuple value, which isn't "
+                    f"supported: {e!r}"
+                )
             arr = cls._numeric(e)
             if arr is None:
                 raise ValueError(
                     f"Output {name!r} has a value that isn't numeric and "
                     f"at most 1-D: {e!r}"
+                )
+            if arr.dtype.kind == "u" and arr.size and arr.max() > _INT64_MAX:
+                raise ValueError(
+                    f"Output {name!r} has an integer above int64's maximum "
+                    f"that can't be stored exactly: {e!r}"
                 )
             arrays.append(arr)
 
@@ -1163,6 +1177,15 @@ class StimEngine(Serializable):
         initial-history or setup frame, or filters frames on a key that
         changes per shot (`NotImplementedError`); or when its values
         aren't numeric and at most 1-D, or mix scalars with 1-D entries.
+        An entry holding an integer above `2**63 - 1` raises
+        `ValueError`, since it would be stored rounded, and so does an
+        entry holding a tuple (use a list or array), which would not read
+        back as it was recorded. The result remembers each collector, so
+        each output is also read back with
+        [](api:BaseProgramResults.collect_shot_data) or
+        [](api:HistoryDataCollector.collect), as from a
+        `QuantumProgram.run` result; the engine arrays (`measurements`,
+        `detectors`, `observables`, `kept`) are read by name only.
 
         A program whose instruction order or STIM text varies per shot
         (a step that reads the instruction stack, or a
@@ -1233,6 +1256,7 @@ class StimEngine(Serializable):
             arrays,
             name=f"StimEngine results for {program.name}",
             root_seed=plan.root,
+            collectors=[r.collector for r in resolved],
         )
 
     def _run_fast(
@@ -1277,6 +1301,7 @@ class StimEngine(Serializable):
             arrays,
             name=f"StimEngine results for {plan.program.name}",
             root_seed=plan.root,
+            collectors=[r.collector for r in resolved],
         )
 
     @staticmethod

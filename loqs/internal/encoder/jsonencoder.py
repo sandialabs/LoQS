@@ -50,6 +50,7 @@ def _decode_json_serializable_shape_v1(encoded):
 
 
 _decode_json_serializable_shape.alias(2, same_as=1)
+_decode_json_serializable_shape.alias(3, same_as=2)
 
 
 # ---- json_cached_obj ----
@@ -73,6 +74,7 @@ def _decode_json_cached_obj_shape_v1(encoded):
 
 
 _decode_json_cached_obj_shape.alias(2, same_as=1)
+_decode_json_cached_obj_shape.alias(3, same_as=2)
 
 
 # ---- json_iterable ----
@@ -97,6 +99,7 @@ def _decode_json_iterable_v1(encoded):
 
 
 _decode_json_iterable.alias(2, same_as=1)
+_decode_json_iterable.alias(3, same_as=2)
 
 
 # ---- json_dict ----
@@ -129,6 +132,7 @@ def _decode_json_dict_v1(encoded):
 
 
 _decode_json_dict.alias(2, same_as=1)
+_decode_json_dict.alias(3, same_as=2)
 
 
 # ---- json_array ----
@@ -195,6 +199,7 @@ def _decode_json_array_v1(encoded):
 
 
 _decode_json_array.alias(2, same_as=1)
+_decode_json_array.alias(3, same_as=2)
 
 
 # ---- json_class ----
@@ -214,6 +219,7 @@ def _decode_json_class_shape_v1(encoded):
 
 
 _decode_json_class_shape.alias(2, same_as=1)
+_decode_json_class_shape.alias(3, same_as=2)
 
 
 # ---- json_function ----
@@ -236,6 +242,7 @@ def _decode_json_function_source_v1(encoded):
 
 
 _decode_json_function_source.alias(2, same_as=1)
+_decode_json_function_source.alias(3, same_as=2)
 
 
 # ---- json_primitive ----
@@ -262,6 +269,7 @@ def _decode_json_primitive_v1(encoded):
 
 
 _decode_json_primitive.alias(2, same_as=1)
+_decode_json_primitive.alias(3, same_as=2)
 
 
 class JSONEncoder(BaseEncoder):

@@ -211,15 +211,25 @@ IMPORT_LOCATION_CHANGES_BY_VERSION: dict[
             "DictNoiseModel",
         ),
     },
+    3: {
+        # ProgramResults was renamed HistoryResults; files stored under the
+        # old name relocate to it.
+        ("loqs.core.programresults", "ProgramResults"): (
+            "loqs.core.historyresults",
+            "HistoryResults",
+        ),
+    },
 }  # (module, class) mapping from OLD to NEW locations for each version change
 
-SERIALIZATION_VERSION = 2
+SERIALIZATION_VERSION = 3
 """Serialization versions.
 
 0: First version. JSON encoding only, per-shot checkpointing only.
 1: HDF5 encoding now available. Backwards compatible to version 0.
 2: `*CastableTypes` -> `*Like` renames and several class removals/
    relocations; see IMPORT_LOCATION_CHANGES_BY_VERSION.
+3: `ProgramResults` was renamed `HistoryResults`; files stored under the
+   old name relocate to it. Node shapes are the same as version 2.
 """
 
 INSTANCE_ATTRS_KEY = "$instance"
@@ -1112,7 +1122,7 @@ class Serializable:
     and incrementally append into via raw HDF5 structure, bypassing the
     normal recursive decode entirely for speed -- collapsing would silently
     break that navigation whenever the attr's content happens to be
-    array-free (e.g. `ProgramResults.shot_histories` for an all-classical
+    array-free (e.g. `HistoryResults.shot_histories` for an all-classical
     program with no quantum state at all). Content nested more than one
     level below a listed attr is unaffected and still collapses normally.
     """
@@ -2342,14 +2352,15 @@ class Serializable:
         since renames are a pure text substitution while this is a real
         (if narrow) source rewrite.
 
-        Returns `(function_str, [])` unchanged once `version >=
-        SERIALIZATION_VERSION`. Otherwise returns the rewritten source
+        Returns `(function_str, [])` unchanged once `version >= 2` (the
+        label rewrite is for code written before serialization version 2).
+        Otherwise returns the rewritten source
         alongside a list of `ManualReviewItem`s for anything found but not
         confidently rewritten -- the caller decides what, if anything, to
         do with those (e.g. `Instruction._from_decoded_attrs`'s
         `MIGRATE_LEGACY_FNS` gate).
         """
-        if version >= SERIALIZATION_VERSION:
+        if version >= 2:
             return function_str, []
         # Deferred: loqs.tools ultimately imports Serializable itself
         # (e.g. via Instruction), so this can't be a top-level import.
@@ -2432,7 +2443,12 @@ class Serializable:
             return obj
 
     @staticmethod
+    @functools.lru_cache(maxsize=32)
     def _get_cumulative_changes(initial_version):
+        """The relocations from `initial_version` to the current one.
+
+        The result is cached and shared: callers must not mutate it.
+        """
         assert initial_version < SERIALIZATION_VERSION
 
         # `.get(..., {})`: a version with no import-location changes has no

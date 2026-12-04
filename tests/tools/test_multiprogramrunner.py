@@ -27,7 +27,7 @@ from tqdm import tqdm as orig_tqdm
 
 from loqs.codepacks import codepack_trivial_counter as trivial_codepack
 from loqs.core import QuantumProgram
-from loqs.core.programresults import ProgramResults
+from loqs.core.historyresults import HistoryResults
 from loqs.internal import worker_id
 from loqs.internal.checkpointstore import (
     ITEM_LAYOUT,
@@ -480,7 +480,7 @@ class TestMultiProgramRunnerParallel:
 class TestItemAndShotWallClockTimes:
     """Tests for `MultiProgramRunner.item_wall_clock_times` and
     `.shot_wall_clock_times`, populated during `.run()` from each item's
-    own per-item worker-body duration and its `ProgramResults.shot_wall_clock_times`,
+    own per-item worker-body duration and its `HistoryResults.shot_wall_clock_times`,
     respectively."""
 
     @pytest.mark.parametrize(
@@ -1064,16 +1064,16 @@ class TestResumeRewrite:
         self, tmp_path, monkeypatch
     ):
         """A resume whose stored config differs still raises the "Cannot
-        resume" error while decoding any kept `ProgramResults` would raise.
+        resume" error while decoding any kept `HistoryResults` would raise.
         Catches a mismatch check that decodes every item."""
         item_dir, shot_dir = tmp_path / "items", tmp_path / "shots"
         build_sweep_runner(item_dir, shot_dir).run()
 
         def refuse(cls, attrs):
-            raise AssertionError("a kept ProgramResults was decoded")
+            raise AssertionError("a kept HistoryResults was decoded")
 
         monkeypatch.setattr(
-            ProgramResults, "_from_decoded_attrs", classmethod(refuse)
+            HistoryResults, "_from_decoded_attrs", classmethod(refuse)
         )
         runner = build_sweep_runner(item_dir, shot_dir, resume=True)
         runner.num_shots += 1
@@ -1156,7 +1156,7 @@ class TestProcessAndCheckpointItemAtomicity:
         """Count real payload-file opens (still delegating to the genuine
         `h5py.File`, so the actual write still happens) while
         `_process_and_checkpoint_item` processes one item with
-        `keep_shot_results=True` and a real resolved `ProgramResults`, then
+        `keep_shot_results=True` and a real resolved `HistoryResults`, then
         confirm the payload file holds all 4 attributes (`results`,
         `item_wall_clock_times`, `shot_wall_clock_times`, `_program_results`).
         """
@@ -1465,12 +1465,12 @@ class TestIndexMapPersistence:
 
 
 def _make_synthetic_program_results(index, shot_count=5):
-    """Create a synthetic ProgramResults for testing."""
-    from loqs.core.programresults import ProgramResults
+    """Create a synthetic HistoryResults for testing."""
+    from loqs.core.historyresults import HistoryResults
     from loqs.core.history import History
     from loqs.core import Frame
 
-    pr = ProgramResults(
+    pr = HistoryResults(
         name=f"Results_{index}",
         parent_program=f"program_{index}",  # Set parent_program for testing metadata restoration
     )
@@ -1542,11 +1542,11 @@ class TestKeepShotResults:
         assert len(runner.item_wall_clock_times) == 3
         assert len(runner.shot_wall_clock_times) == 3
 
-        # Verify _program_results was populated with lazy ProgramResults
+        # Verify _program_results was populated with lazy HistoryResults
         assert len(runner._program_results) == 3
         for index in [0, 1, 2]:
             assert index in runner._program_results
-            # Check that it's a lazy ProgramResults (has nested source set)
+            # Check that it's a lazy HistoryResults (has nested source set)
             pr = runner._program_results[index]
             assert pr._nested_store is not None
             # The lazy proxy's shot_wall_clock_times must resolve from the
@@ -1892,7 +1892,7 @@ class TestShotProgressBar:
 
         # Leave item 0's done shots only in results.h5.
         item0_dir = shot_dir / "item_0"
-        ProgramResults().consolidate_checkpoints(checkpoint_dir=item0_dir)
+        HistoryResults().consolidate_checkpoints(checkpoint_dir=item0_dir)
         k = len(CheckpointStore(item0_dir, SHOT_LAYOUT).keys())
         assert k > 0
 

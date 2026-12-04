@@ -20,7 +20,7 @@ from loqs.backends.reps import (
     convert as convert_rep,
 )
 from loqs.backends.reps.base import RepConstructionError
-from loqs.core import QuantumProgram
+from loqs.core import OutputResults, QuantumProgram
 from loqs.core.instructions import InstructionLabel
 from loqs.core.instructions.builders import build_physical_circuit_instruction
 from loqs.tools.stimtools import (
@@ -203,6 +203,10 @@ class TestRecordFromOutcomes:
             stim_record_from_outcomes(circuit, [{0: [0], 1: [0, 1]}])
         with pytest.raises(ValueError):
             stim_record_from_outcomes(circuit, [{0: [0], 1: [0], 2: [1]}])
+        with pytest.raises(TypeError):
+            stim_record_from_outcomes(
+                circuit, OutputResults({"measurement_outcomes": np.zeros(2)})
+            )
 
     @pytest.mark.parametrize("text", ["MPAD 0\nM 0\n", "MPP Z0\nM 0\n"])
     def test_unattributable_record_bits_refused(self, text):

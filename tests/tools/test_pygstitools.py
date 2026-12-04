@@ -1,5 +1,6 @@
 """Tester for loqs.tools.pygstitools"""
 
+import numpy as np
 import pytest
 
 pygsti = pytest.importorskip("pygsti")
@@ -11,12 +12,12 @@ from pygsti.processors import QubitProcessorSpec
 from pygsti.protocols import ExperimentDesign
 
 from loqs.backends import DictNoiseModel, STIMQuantumState, StimCircuitGateRep
-from loqs.core import PatchGeometry
+from loqs.core import OutputResults, PatchGeometry
 from loqs.internal.checkpointstore import ITEM_LAYOUT, CheckpointStore
 from loqs.codepacks import codepack_7_1_3_quantinuum2021 as steane_codepack
 from loqs.codepacks import codepack_trivial_counter as trivial_codepack
 from loqs.tools.multiprogramrunner import CheckpointConfig
-from loqs.tools.pygstitools import EdesignRunner
+from loqs.tools.pygstitools import EdesignRunner, _collect_program_outcomes
 
 
 class _TrivialCounterSetup:
@@ -479,3 +480,15 @@ class TestEdesignRunnerHooks:
             "physical_to_logical",
             "keep_shot_results",
         ]
+
+
+def test_outcome_labels_from_output_results():
+    results = OutputResults(
+        {
+            "bit": np.array([0, 1, 1]),
+            "hits": [[1], [], [0, 1]],
+        },
+        collectors=["bit", ("hits", "all")],
+    )
+    labels = _collect_program_outcomes(results, ["bit", ("hits", "all")])
+    assert labels == ["0[1]", "1[]", "1[0, 1]"]

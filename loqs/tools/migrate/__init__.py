@@ -8,7 +8,7 @@
 #####################################################################################################################
 
 """Rewrite `.py`/`.ipynb`/MyST Markdown source files still using pre-1.2
-LoQS APIs.
+LoQS APIs, and 1.4's rename of `ProgramResults` to `HistoryResults`.
 
 `loqs.tools.migrate` and the `loqs-migrate` console script (see
 [](api:loqs.tools.migrate.cli)) address a different problem than

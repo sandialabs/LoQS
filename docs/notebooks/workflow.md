@@ -123,7 +123,7 @@ program = QuantumProgram(
 
 We execute the program by calling the `run()` function. In this case, let's run it more than once - we can run it 20 times by specifying `num_shots=20` to the `run()` function.
 
-`run()` returns a [ProgramResults](api:ProgramResults) object, so we need to capture that return value to look at what happened during execution.
+`run()` returns a [HistoryResults](api:HistoryResults) object (the full-history kind of [BaseProgramResults](api:BaseProgramResults)), so we need to capture that return value to look at what happened during execution.
 
 ```{code-cell} ipython3
 # And now we can run it for real!
@@ -244,7 +244,7 @@ replay = QuantumProgram.from_quantum_program(program, default_base_seed=results.
 replay.run(num_shots=150)  # same outcomes, shot for shot
 ```
 
-## Saving a QuantumProgram and its ProgramResults
+## Saving a QuantumProgram and its HistoryResults
 
 Any object that is derived from `loqs.internal.Serializable` can be easily serialized with the following API:
 
@@ -255,7 +255,7 @@ Any object that is derived from `loqs.internal.Serializable` can be easily seria
 
 Deserialization is just as simple, and follows a similar API with reverse functions: `from_serialization` creates the object from a JSON-able dict, `loads` creates the object from the string version of the dict, `load` creates the object from a file pointer, and `read` creates the object from a filename/path.
 
-Note that a `QuantumProgram` and its [ProgramResults](api:ProgramResults) (the object returned by `run()`) are serialized independently of one another: a `QuantumProgram` only stores the *definition* of the program (its instruction stack, noise model, RNG seed, etc.), not any shot data, while a `ProgramResults` only stores the shot histories (plus a reference back to the program that produced them). So if you want to persist both the program and its results, you need to save both objects.
+Note that a `QuantumProgram` and its [HistoryResults](api:HistoryResults) (the object returned by `run()`) are serialized independently of one another: a `QuantumProgram` only stores the *definition* of the program (its instruction stack, noise model, RNG seed, etc.), not any shot data, while a `HistoryResults` only stores the shot histories (plus a reference back to the program that produced them). So if you want to persist both the program and its results, you need to save both objects.
 
 ```{code-cell} ipython3
 # Note that this can take some time (~10 seconds)
@@ -276,16 +276,16 @@ results5 = program5.run(num_shots=150)
 Counter(results5.collect_shot_data("logical_measurement", -1))
 ```
 
-If instead you want to persist the *results* themselves (so you don't have to re-run the program to get the same shot data back), serialize the `ProgramResults` object directly.
+If instead you want to persist the *results* themselves (so you don't have to re-run the program to get the same shot data back), serialize the `HistoryResults` object directly.
 
 ```{code-cell} ipython3
 results4.write('test-results.json')
 ```
 
 ```{code-cell} ipython3
-from loqs.core import ProgramResults
+from loqs.core import HistoryResults
 
-reloaded_results4 = ProgramResults.read('test-results.json')
+reloaded_results4 = HistoryResults.read('test-results.json')
 
 # And we still have all our original shot histories, with no need to re-run anything
 Counter(reloaded_results4.collect_shot_data("logical_measurement", -1))
@@ -304,10 +304,10 @@ program6 = QuantumProgram.from_quantum_program(program3, name="Prep -, measure Z
 results6 = program6.run(num_shots=150, checkpoint=True, checkpoint_batch_size=30, checkpoint_dir="test-checkpoint")
 ```
 
-If a run is interrupted partway through (e.g. a crash, or a manual `Ctrl-C`), the shots that were already checkpointed to disk are not lost. We can recover them by constructing a fresh `ProgramResults` and pointing `load_checkpoint()` at the checkpoint directory.
+If a run is interrupted partway through (e.g. a crash, or a manual `Ctrl-C`), the shots that were already checkpointed to disk are not lost. We can recover them by constructing a fresh `HistoryResults` and pointing `load_checkpoint()` at the checkpoint directory.
 
 ```{code-cell} ipython3
-recovered_results6 = ProgramResults()
+recovered_results6 = HistoryResults()
 recovered_results6.load_checkpoint(checkpoint_dir="test-checkpoint")
 
 len(recovered_results6.shot_histories)
@@ -338,7 +338,7 @@ STIM can't export its tableau simulator's RNG state, so a STIM state read back o
 ```
 
 ```{note}
-`run()` also supports genuine resume: calling it again with `checkpoint=True, resume=True` against the same `checkpoint_dir` picks up right where an interrupted run left off, computing only the shots not yet checkpointed rather than starting over from 0 (pass `force_resume=True` if the resuming call's own `num_shots`/`max_frame_limit` intentionally differ from the original -- otherwise a mismatch raises `ValueError`; the root seed is checked separately: an unseeded run resumes on its stored root, while a different `default_base_seed` or a checkpoint written before LoQS 1.3.2 is always refused). Checkpointing is also useful even without resuming, for (a) not losing already-completed shots if a long run is interrupted, and (b) collecting results from multiple parallel workers (see the `worker_id` argument of `ProgramResults.checkpoint`).
+`run()` also supports genuine resume: calling it again with `checkpoint=True, resume=True` against the same `checkpoint_dir` picks up right where an interrupted run left off, computing only the shots not yet checkpointed rather than starting over from 0 (pass `force_resume=True` if the resuming call's own `num_shots`/`max_frame_limit` intentionally differ from the original -- otherwise a mismatch raises `ValueError`; the root seed is checked separately: an unseeded run resumes on its stored root, while a different `default_base_seed` or a checkpoint written before LoQS 1.3.2 is always refused). Checkpointing is also useful even without resuming, for (a) not losing already-completed shots if a long run is interrupted, and (b) collecting results from multiple parallel workers (see the `worker_id` argument of `HistoryResults.checkpoint`).
 ```
 
 ```{code-cell} ipython3

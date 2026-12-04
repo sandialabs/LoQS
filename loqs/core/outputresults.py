@@ -11,7 +11,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -19,26 +20,33 @@ from numpy.typing import NDArray
 
 from numpy.random import SeedSequence
 
-from loqs.core.programresults import _seed_from_stored
-from loqs.internal import Displayable
-from loqs.internal.seeding import (
-    as_seed_sequence,
-    seed_sequence_to_dict,
+from loqs.core.history import HistoryCollectDataIndexTypes
+from loqs.core.historydatacollector import (
+    HistoryDataCollector,
+    HistoryDataCollectorLike,
 )
+from loqs.core.baseprogramresults import BaseProgramResults, _seed_from_stored
+from loqs.internal.seeding import as_seed_sequence
 
 
-class OutputResults(Displayable):
+class OutputResults(BaseProgramResults):
     """The declared outputs of a run, one entry per shot, and nothing else.
 
     It keeps only a run's declared outputs, with no per-shot
-    [](api:History), so it is the outputs-only counterpart of
-    [](api:ProgramResults). Each output has a depth, the nesting of one
+    [](api:History), so it is the outputs-only kind of
+    [](api:BaseProgramResults). Each output has a depth, the nesting of one
     shot's record: 0 is a scalar, 1 a 1-D array, and 2 a list of 1-D
     arrays (such as one per frame). Outputs are given either as dense
     arrays of shape `(shots,)`, `(shots, n)` or `(shots, f, n)`, or as a
     sequence of per-shot records, which may be ragged. Storage is flat:
     one 1-D array of values plus `int64` offsets, with a second level of
     offsets for depth 2. Nothing in the class is tied to a backend.
+
+    An output can be kept under a [](api:HistoryDataCollector), the recipe
+    it was collected with. Outputs are read in two ways: by name
+    (`results[key]`, `records`), which gives numpy data for any output, and
+    by collector ([](api:OutputResults.collect_shot_data)), which gives
+    plain Python values and only for an output kept under that collector.
     """
 
     _SERIALIZE_ATTRS = [
@@ -48,6 +56,7 @@ class OutputResults(Displayable):
         "_offsets",
         "_inner_offsets",
         "_depths",
+        "_collectors",
     ]
 
     @classmethod
@@ -60,6 +69,7 @@ class OutputResults(Displayable):
         obj._offsets = attr_dict["_offsets"]
         obj._inner_offsets = attr_dict["_inner_offsets"]
         obj._depths = attr_dict["_depths"]
+        obj._collectors = attr_dict.get("_collectors") or {}
         return obj
 
     def __init__(
@@ -67,6 +77,7 @@ class OutputResults(Displayable):
         outputs: Mapping[str, Any],
         name: str = "(Unnamed output results)",
         root_seed: int | SeedSequence | None = None,
+        collectors: Sequence[HistoryDataCollectorLike] | None = None,
     ) -> None:
         """
         Parameters
@@ -90,12 +101,18 @@ class OutputResults(Displayable):
             recorded. Passing it back as the program's `default_base_seed`
             replays the run.
 
+        collectors:
+            The collector each output was kept under, as anything
+            [](api:HistoryDataCollector.from_raw) casts. Each is stored
+            under its `key`, which must be one of `outputs`.
+
         Raises
         ------
         ValueError
             If the outputs don't all have the same number of shots, an
-            output's records differ in depth, or an output has any other
-            shape.
+            output's records differ in depth, an output has any other
+            shape, or the collectors have a key not in `outputs` or two
+            with one key.
         """
         self.name = name
         self.root_seed: SeedSequence | None = (
@@ -120,12 +137,19 @@ class OutputResults(Displayable):
         if len(set(counts.values())) > 1:
             raise ValueError(f"Outputs have different shot counts: {counts}")
 
-    def _get_encoding_attr(self, attr, ignore_no_serialize_flags=False):
-        """The dict form of `root_seed`, or None; other attributes as usual."""
-        if attr == "root_seed":
-            seq = self.root_seed
-            return None if seq is None else seed_sequence_to_dict(seq)
-        return super()._get_encoding_attr(attr, ignore_no_serialize_flags)
+        self._collectors: dict[str, HistoryDataCollector] = {}
+        for raw in collectors or ():
+            collector = HistoryDataCollector.from_raw(raw)
+            if collector.key not in self._values:
+                raise ValueError(
+                    f"Collector key {collector.key!r} is not among the "
+                    f"outputs {self.keys()}"
+                )
+            if collector.key in self._collectors:
+                raise ValueError(
+                    f"Two collectors have the key {collector.key!r}"
+                )
+            self._collectors[collector.key] = collector
 
     @staticmethod
     def _from_dense(key: str, out: NDArray):
@@ -187,8 +211,12 @@ class OutputResults(Displayable):
 
         offsets = np.zeros(len(records) + 1, dtype=np.int64)
         np.cumsum(lengths, out=offsets[1:])
+        # An empty record is float64 and must not decide the dtype
+        filled = [a for a in arrays if len(a)]
         values = (
-            np.concatenate(arrays) if arrays else np.zeros(0, dtype=np.float64)
+            np.concatenate(filled or arrays)
+            if arrays
+            else np.zeros(0, dtype=np.float64)
         )
         return depth, values, offsets, inner
 
@@ -224,6 +252,62 @@ class OutputResults(Displayable):
             [values[inner[i] : inner[i + 1]] for i in range(a, b)]
             for a, b in spans
         ]
+
+    def _plain(self, name: str) -> list:
+        """Output `name` as per-shot records of plain Python values."""
+        values = self._values[name].tolist()
+        depth = self._depths[name]
+        if depth == 0:
+            return values
+        offsets = self._offsets[name].tolist()
+        if depth == 1:
+            return [values[a:b] for a, b in zip(offsets[:-1], offsets[1:])]
+        inner = self._inner_offsets[name].tolist()
+        rows = [values[a:b] for a, b in zip(inner[:-1], inner[1:])]
+        return [rows[a:b] for a, b in zip(offsets[:-1], offsets[1:])]
+
+    def collect_shot_data(
+        self,
+        key: str,
+        indices: HistoryCollectDataIndexTypes,
+        strip_none_entries: bool = False,
+        return_counter: bool = False,
+        frame_filter: Mapping[str, object] | None = None,
+    ) -> list | Counter:
+        """The stored output `key` for every shot, as plain Python values.
+
+        See [](api:BaseProgramResults.collect_shot_data). The output must have
+        been kept under the collector these arguments make.
+
+        Raises
+        ------
+        KeyError
+            If there is no output named `key`.
+        ValueError
+            If the output was kept under no collector, or under another.
+        """
+        if key not in self._values:
+            raise KeyError(key)
+        asked = HistoryDataCollector(
+            key,
+            indices,
+            frame_filter=frame_filter,
+            strip_none_entries=strip_none_entries,
+        )
+        kept = self._collectors.get(key)
+        if kept is None:
+            raise ValueError(
+                f"Output {key!r} was kept under no collector, so asking for "
+                f"{asked!r} can't be checked; read it with results[{key!r}] "
+                "or records()"
+            )
+        if kept != asked:
+            raise ValueError(
+                f"Output {key!r} was kept under {kept!r}, not the asked "
+                f"{asked!r}"
+            )
+        data = self._plain(key)
+        return Counter(data) if return_counter else data
 
     def __getitem__(self, name: str) -> NDArray:
         """Output `name` as a dense array, without a copy.

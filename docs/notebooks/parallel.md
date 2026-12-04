@@ -497,7 +497,7 @@ Threads don't speed up shots anyway, since shots run under the GIL.
 ```{code-cell} ipython3
 import tempfile
 
-from loqs.core import ProgramResults
+from loqs.core import HistoryResults
 
 with tempfile.TemporaryDirectory() as checkpoint_dir:
     results = program.run(
@@ -513,7 +513,7 @@ with tempfile.TemporaryDirectory() as checkpoint_dir:
 
     # The consolidated checkpoint is an ordinary, single-writer checkpoint,
     # readable the same way regardless of how many workers wrote it.
-    recovered = ProgramResults()
+    recovered = HistoryResults()
     recovered.load_checkpoint(checkpoint_dir=checkpoint_dir)
     print(f"shots recovered from disk: {len(recovered.shot_histories)}")
 ```
@@ -525,7 +525,7 @@ set it to `1` to checkpoint every shot as soon as it's computed, trading
 batching efficiency for the finest possible durability.
 
 The `0` above isn't a bug: a checkpointed run evicts each shot from the
-returned [ProgramResults](api:ProgramResults)'s own in-memory
+returned [HistoryResults](api:HistoryResults)'s own in-memory
 `shot_histories` as soon as it's durably checkpointed, so `run()`'s return
 value holds only the yet-unwritten tail. The shots read back through
 `get_shot_history`, `collect_shot_data` or `load_checkpoint()` as above.
@@ -572,7 +572,7 @@ with tempfile.TemporaryDirectory() as resume_checkpoint_dir:
 
 If a resuming call's own `num_shots`/`max_frame_limit` happen to exactly match the original call, no mismatch is detected and `force_resume` isn't needed at all. The root seed is checked separately and `force_resume` doesn't cover it: an unseeded run resumes on its stored root, a different `default_base_seed` is refused, and a checkpoint written before 1.3.2 is refused.
 
-This mechanism is scoped to `QuantumProgram`/`ProgramResults`'s own
+This mechanism is scoped to `QuantumProgram`/`HistoryResults`'s own
 shot-level checkpointing. The program-level call sites ([EdesignRunner](api:EdesignRunner),
 [FaultInjectionRunner](api:FaultInjectionRunner), and
 [NoiseSweepRunner.run](api:NoiseSweepRunner.run)) use a separate, unified item-level

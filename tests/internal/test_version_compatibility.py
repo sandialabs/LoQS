@@ -137,7 +137,13 @@ def apply_fn(
             serializable_module, "SERIALIZATION_VERSION", version
         )
 
-        assert Serializable._get_cumulative_changes(0) == expected
+        # The result is cached by version, and the cache must not keep
+        # this test's table.
+        Serializable._get_cumulative_changes.cache_clear()
+        try:
+            assert Serializable._get_cumulative_changes(0) == expected
+        finally:
+            Serializable._get_cumulative_changes.cache_clear()
 
 
 def _decoded_str(value):
@@ -255,6 +261,14 @@ class TestUpdateLegacyConstructions:
         assert serializable_module.Serializable._update_legacy_constructions(
             src, serializable_module.SERIALIZATION_VERSION
         ) == (src, [])
+
+    def test_v2_source_skips_label_rewrite(self):
+        """A 1.2 or 1.3 file's frozen source keeps a bare 4-tuple literal
+        of the old label shape: the rewrite is for pre-1.2 code only."""
+        src = 'InstructionLabel("Increment", "L0", (), {"increment_by": 2})\n'
+        assert serializable_module.Serializable._prepare_function_source(
+            src, 2
+        ) == (src, ())
 
     def test_rewrites_a_resolvable_construction(self):
         rewritten, manual_review = (
