@@ -1182,7 +1182,7 @@ class StimEngine(Serializable):
         entry holding a tuple (use a list or array), which would not read
         back as it was recorded. The result remembers each collector, so
         each output is also read back with
-        [](api:ProgramResults.collect_shot_data) or
+        [](api:BaseProgramResults.collect_shot_data) or
         [](api:HistoryDataCollector.collect), as from a
         `QuantumProgram.run` result; the engine arrays (`measurements`,
         `detectors`, `observables`, `kept`) are read by name only.

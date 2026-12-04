@@ -18,7 +18,7 @@ import loqs.core.historyresults as historyresults_module
 import loqs.internal.checkpointstore as checkpointstore_module
 import loqs.internal.swmrledger as swmrledger_module
 from loqs.core.historyresults import HistoryResults
-from loqs.core.programresults import ProgramResults
+from loqs.core import BaseProgramResults
 from loqs.internal.seeding import child_seed_sequence, seed_sequence_to_dict
 from loqs.internal.checkpointstore import (
     ITEM_LAYOUT,
@@ -283,7 +283,7 @@ class TestHistoryResults:
 
         path = tmp_path / f"results.{format_name}"
         results.write(path, format=format_name)
-        decoded = ProgramResults.read(path, format=format_name)
+        decoded = BaseProgramResults.read(path, format=format_name)
 
         assert type(decoded) is HistoryResults
         assert decoded.name == "RoundTripName"

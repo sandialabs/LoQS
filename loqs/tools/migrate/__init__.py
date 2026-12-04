@@ -8,8 +8,7 @@
 #####################################################################################################################
 
 """Rewrite `.py`/`.ipynb`/MyST Markdown source files still using pre-1.2
-LoQS APIs, and 1.4's `ProgramResults` change (direct `ProgramResults(...)`
-calls).
+LoQS APIs, and 1.4's rename of `ProgramResults` to `HistoryResults`.
 
 `loqs.tools.migrate` and the `loqs-migrate` console script (see
 [](api:loqs.tools.migrate.cli)) address a different problem than
@@ -20,20 +19,17 @@ custom `apply_fn`/`map_qubits_fn` that will be frozen into future
 serialized data -- so it stops relying on removed/renamed APIs going
 forward.
 
-Five independent passes, run in order, together making up [](api:migrate_source):
+Four independent passes, run in order, together making up [](api:migrate_source):
 
 1. [](api:loqs.tools.migrate.reptuple): confidently-resolvable
    `RepTuple(...)` construction calls, rewritten to the concrete
    `OperationRep` subclass they actually meant.
-2. [](api:loqs.tools.migrate.programresults): direct `ProgramResults(...)`
-   calls, rewritten to `HistoryResults(...)`; in a file with such a call,
-   the other `ProgramResults` uses are flagged for review (1.4 API).
-3. [](api:loqs.tools.migrate.renames): straight `(module, name)` renames,
+2. [](api:loqs.tools.migrate.renames): straight `(module, name)` renames,
    always confidently rewritable -- including anything `reptuple`
    couldn't resolve, still bare `RepTuple` references at this point.
-4. [](api:loqs.tools.migrate.labels): pre-1.2 positional `InstructionLabel`
+3. [](api:loqs.tools.migrate.labels): pre-1.2 positional `InstructionLabel`
    construction, rewritten to modern keyword form.
-5. [](api:loqs.tools.migrate.flags): patterns whose replacement is a
+4. [](api:loqs.tools.migrate.flags): patterns whose replacement is a
    semantic change or ambiguous. `InstructionLabel.cast(...)`/
    `SyndromeLabel.cast(...)` are confidently rewritten to `.from_raw(...)`.
    Other castable classes' `.cast()` calls, `include_idles=`, and bare
@@ -42,8 +38,8 @@ Five independent passes, run in order, together making up [](api:migrate_source)
 Two of the above are opt-in exceptions to "never guessed at automatically",
 each gated behind its own [](api:migrate_source) keyword argument (and the
 CLI's matching `--rename-Iz`/`--rename-patch-label` flags): rewriting a
-bare `"Iz"` string to `"Imrz"` (pass 5), and renaming a colliding
-`inst_kwargs["patch_label"]` key (pass 4) -- both still risk being wrong
+bare `"Iz"` string to `"Imrz"` (pass 4), and renaming a colliding
+`inst_kwargs["patch_label"]` key (pass 3) -- both still risk being wrong
 in a way this tool can't verify itself, which is why they default to off.
 
 A pass's own manual-review and rewrite items are always relative to
@@ -63,9 +59,6 @@ from loqs.tools.migrate.flags import (
     rewrite_iz_literal,
 )
 from loqs.tools.migrate.labels import migrate_instruction_labels
-from loqs.tools.migrate.programresults import (
-    rewrite_programresults_construction,
-)
 from loqs.tools.migrate.renames import rewrite_renames
 from loqs.tools.migrate.reptuple import rewrite_reptuple_construction
 from loqs.tools.migrate.report import (
@@ -149,7 +142,6 @@ def migrate_source(
     call's own return value kept around.
     """
     result = rewrite_reptuple_construction(source)
-    result = _chain(result, rewrite_programresults_construction(result.source))
     result = _chain(result, rewrite_renames(result.source))
     result = _chain(
         result,

@@ -19,7 +19,7 @@ from loqs.core.history import HistoryCollectDataIndexTypes
 from loqs.internal.serializable import Serializable
 
 if TYPE_CHECKING:
-    from loqs.core.programresults import ProgramResults
+    from loqs.core.baseprogramresults import BaseProgramResults
 
 HistoryDataCollectorLike: TypeAlias = (
     "HistoryDataCollector | str | Mapping[str, object] | "
@@ -30,15 +30,15 @@ HistoryDataCollectorLike: TypeAlias = (
 A bare `list` is deliberately excluded: it instead means "combine several
 of these into one joined outcome per shot" wherever this alias is used in
 a `list[HistoryDataCollectorLike]` context, e.g.
-[](api:ProgramResults.collect_shot_data)'s callers in `loqs.tools`.
+[](api:BaseProgramResults.collect_shot_data)'s callers in `loqs.tools`.
 """
 
 
 @dataclass
 class HistoryDataCollector(Serializable):
-    """A recipe for pulling one series of values out of a [](api:ProgramResults).
+    """A recipe for pulling one series of values out of program results.
 
-    Bundles the arguments to [](api:ProgramResults.collect_shot_data) into a
+    Bundles the arguments to [](api:BaseProgramResults.collect_shot_data) into a
     single, reusable object instead of a raw positional tuple. It reads
     either kind of results: a [](api:HistoryResults) or an
     [](api:OutputResults) that kept this collector.
@@ -103,12 +103,12 @@ class HistoryDataCollector(Serializable):
             return cls(*raw)
         raise TypeError(f"Cannot cast {raw!r} to a HistoryDataCollector")
 
-    def collect(self, program_results: ProgramResults) -> list:
-        """Collect this recipe's data from any [](api:ProgramResults).
+    def collect(self, program_results: BaseProgramResults) -> list:
+        """Collect this recipe's data from any [](api:BaseProgramResults).
 
         A [](api:HistoryResults) reads its histories and an
         [](api:OutputResults) its stored output; both give one entry per
-        shot (see [](api:ProgramResults.collect_shot_data)).
+        shot (see [](api:BaseProgramResults.collect_shot_data)).
 
         Raises
         ------

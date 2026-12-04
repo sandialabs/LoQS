@@ -5,7 +5,7 @@ import pytest
 
 from numpy.random import SeedSequence
 
-from loqs.core import OutputResults, ProgramResults
+from loqs.core import BaseProgramResults, OutputResults
 from loqs.core.historydatacollector import HistoryDataCollector
 from loqs.internal.seeding import seed_sequence_to_dict
 
@@ -56,7 +56,7 @@ class TestOutputResults:
         results = make_results()
         with make_temp_path(suffix=f".{format}") as f_path:
             results.write(f_path)
-            loaded = ProgramResults.read(f_path)
+            loaded = BaseProgramResults.read(f_path)
 
         assert type(loaded) is OutputResults
         assert loaded.num_shots == results.num_shots == 3

@@ -15,12 +15,9 @@
   - `build_stim_decoder_instruction` builds a PyMatching DEM decoder instruction that survives a save and read.
 
 ### Changed
-- **`ProgramResults` is now base for `HistoryResults`/`OutputResults` (#181, #204, @sserita):** `ProgramResults` is now the name of abstract type over `HistoryResults` (what was previously `ProgramResults`, i.e. the return type of `QuantumProgram.run()`) and `OutputResults`.
-  - **`isinstance(..., ProgramResults)` holds for both:** Code that relied on `ProgramResults` containing `History` objects will need to tighten to `isinstance(..., HistoryResults)` instead.
-  - **`ProgramResults.read` returns the stored kind:** Files and checkpoints from earlier versions read back as `HistoryResults`. 
-  - **Building `ProgramResults(...)` directly is deprecated:** it still works and returns a `HistoryResults`, but will be removed in a later release.
-  - **`loqs-migrate` updated:** It now rewrites direct `ProgramResults` construction and flags the same file's other `ProgramResults` uses for review.
-  - **`SERIALIZATION_VERSION` bumped to 3**: Files are now written at serialization version 3, which 1.3.x can't read. 
+- **Abstract `BaseProgramResults` for the Results classes (#181, #204, @sserita):** It is the base for both `HistoryResults` (the full-history class `QuantumProgram.run()` returns, named `ProgramResults` before 1.4) and `OutputResults`.
+  - **`ProgramResults` deprecated:** It still works now but warns on use and will be removed in a later release. Use `loqs-migrate` to auto-rename `ProgramResults` to `HistoryResults`.
+  - **`SERIALIZATION_VERSION` bumped to 3**: Files are now written at serialization version 3. 
 - **STIM measurement arguments and patch-free circuits (@sserita):**
   - **`M(p)`-style measurement arguments:** They are applied on `STIMQuantumState` and refused on the dense states, instead of being dropped with a warning.
   - **No `PatchLayout` needed:** A physical-circuit instruction runs without patches unless it updates a Pauli frame.

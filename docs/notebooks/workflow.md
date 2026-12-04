@@ -123,7 +123,7 @@ program = QuantumProgram(
 
 We execute the program by calling the `run()` function. In this case, let's run it more than once - we can run it 20 times by specifying `num_shots=20` to the `run()` function.
 
-`run()` returns a [HistoryResults](api:HistoryResults) object (the full-history kind of [ProgramResults](api:ProgramResults)), so we need to capture that return value to look at what happened during execution.
+`run()` returns a [HistoryResults](api:HistoryResults) object (the full-history kind of [BaseProgramResults](api:BaseProgramResults)), so we need to capture that return value to look at what happened during execution.
 
 ```{code-cell} ipython3
 # And now we can run it for real!

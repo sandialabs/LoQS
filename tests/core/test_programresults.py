@@ -1,9 +1,10 @@
-"""Tester for the `loqs.core.ProgramResults` umbrella.
+"""Tester for `BaseProgramResults` and the deprecated old name.
 
-This file builds `ProgramResults` directly on purpose, to test the
-deprecated call.
+The old name is reached by lookup inside `pytest.warns`, so importing this
+file never warns.
 """
 
+import importlib
 import shutil
 import warnings
 from pathlib import Path
@@ -13,11 +14,11 @@ import pytest
 from numpy.random import SeedSequence
 
 from loqs.core import (
+    BaseProgramResults,
     Frame,
     History,
     HistoryResults,
     OutputResults,
-    ProgramResults,
 )
 from loqs.core.historydatacollector import HistoryDataCollector
 
@@ -45,7 +46,7 @@ class TestProgramResults:
 
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            results = ProgramResults.read(path)
+            results = BaseProgramResults.read(path)
             data = results.collect_shot_data("counter", -1)
 
         assert type(results) is HistoryResults
@@ -55,23 +56,25 @@ class TestProgramResults:
         assert results.root_seed is None
         assert data == [0, 0, 0, 0]
 
-    def test_direct_construction_is_deprecated(self, tmp_path):
+    @pytest.mark.parametrize(
+        "module",
+        ["loqs.core", "loqs.core.programresults"],
+        ids=["core", "module"],
+    )
+    def test_old_name_is_history_results(self, module, tmp_path):
+        mod = importlib.import_module(module)
         with pytest.warns(DeprecationWarning, match="HistoryResults"):
-            plain = ProgramResults()
-        assert type(plain) is HistoryResults
-
-        with pytest.warns(DeprecationWarning, match="HistoryResults"):
-            built = ProgramResults(name="given", num_shots=3, root_seed=11)
-        assert type(built) is HistoryResults
-        assert built.name == "given"
-        assert built.num_shots == 3
-        assert built.root_seed is not None and built.root_seed.entropy == 11
+            old = getattr(mod, "ProgramResults")
+        assert old is HistoryResults
+        assert not isinstance(_output(), old)
+        with pytest.raises(AttributeError):
+            getattr(mod, "NotAName")
 
         # The old recovery recipe on a checkpoint written by 1.3.1
         folder = tmp_path / "checkpoint"
         shutil.copytree(FIXTURES / "checkpoint_v1.3.1", folder)
         with pytest.warns(DeprecationWarning, match="HistoryResults"):
-            recovered = ProgramResults()
+            recovered = getattr(mod, "ProgramResults")()
         recovered.load_checkpoint(folder)
         assert sorted(recovered.shot_histories) == [0, 1, 2, 3]
         assert recovered.name == "Results for results-family fixture"
@@ -85,7 +88,7 @@ class TestProgramResults:
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             results = make()
-        assert isinstance(results, ProgramResults)
+        assert isinstance(results, BaseProgramResults)
         assert results.name == "kept"
         assert results.num_shots == num_shots
         assert isinstance(results.root_seed, SeedSequence)

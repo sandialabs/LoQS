@@ -38,7 +38,7 @@ from loqs.core.historydatacollector import (
 from loqs.core.instructions.instructionstack import (
     InstructionStackLike,
 )
-from loqs.core.programresults import ProgramResults
+from loqs.core.baseprogramresults import BaseProgramResults
 from loqs.core.qeccode import QECCode
 from loqs.internal import Displayable
 from loqs.internal.seeding import as_seed_sequence, child_seed_sequence
@@ -99,7 +99,7 @@ def _validate_function_source(source: str, param_name: str) -> None:
 
 
 def _compute_failure_rate(
-    program_results: ProgramResults,
+    program_results: BaseProgramResults,
     collect_shot_data_args: Sequence[HistoryDataCollectorLike],
     expected_outcomes: Sequence,
     num_shots: int,

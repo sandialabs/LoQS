@@ -37,6 +37,29 @@ class TestRewriteRenames:
         assert f"from {old_module} import PatchLayout" in result.source
         assert "PatchDict" not in result.source
 
+    @pytest.mark.parametrize(
+        "old_module", ["loqs.core", "loqs.core.programresults"]
+    )
+    def test_rewrites_programresults_uses(self, old_module):
+        """Every use of the deprecated `ProgramResults` means
+        `HistoryResults`, so each form is renamed, with no review items."""
+        src = (
+            f"from {old_module} import ProgramResults\n\n\n"
+            "class Mine(ProgramResults):\n"
+            "    pass\n\n\n"
+            "def f(x: ProgramResults) -> ProgramResults:\n"
+            "    if isinstance(x, ProgramResults):\n"
+            "        return ProgramResults.read('a.json')\n"
+            "    return ProgramResults(name='n')\n"
+        )
+        result = migrate_source(src)
+        assert result.changed
+        assert "ProgramResults" not in result.source
+        assert "import HistoryResults" in result.source.splitlines()[0]
+        assert result.source.count("HistoryResults") == 7
+        assert not result.manual_review
+        compile(result.source, "<migrated>", "exec")
+
     def test_rewrites_attribute_access_reference(self):
         result = rewrite_renames(
             "import loqs.core\nx = loqs.core.PatchDict()\n"

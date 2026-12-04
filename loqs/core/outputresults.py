@@ -25,16 +25,16 @@ from loqs.core.historydatacollector import (
     HistoryDataCollector,
     HistoryDataCollectorLike,
 )
-from loqs.core.programresults import ProgramResults, _seed_from_stored
+from loqs.core.baseprogramresults import BaseProgramResults, _seed_from_stored
 from loqs.internal.seeding import as_seed_sequence
 
 
-class OutputResults(ProgramResults):
+class OutputResults(BaseProgramResults):
     """The declared outputs of a run, one entry per shot, and nothing else.
 
     It keeps only a run's declared outputs, with no per-shot
     [](api:History), so it is the outputs-only kind of
-    [](api:ProgramResults). Each output has a depth, the nesting of one
+    [](api:BaseProgramResults). Each output has a depth, the nesting of one
     shot's record: 0 is a scalar, 1 a 1-D array, and 2 a list of 1-D
     arrays (such as one per frame). Outputs are given either as dense
     arrays of shape `(shots,)`, `(shots, n)` or `(shots, f, n)`, or as a
@@ -276,7 +276,7 @@ class OutputResults(ProgramResults):
     ) -> list | Counter:
         """The stored output `key` for every shot, as plain Python values.
 
-        See [](api:ProgramResults.collect_shot_data). The output must have
+        See [](api:BaseProgramResults.collect_shot_data). The output must have
         been kept under the collector these arguments make.
 
         Raises

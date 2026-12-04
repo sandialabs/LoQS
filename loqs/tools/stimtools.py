@@ -39,7 +39,8 @@ from loqs.backends.reps import (
     convert as convert_rep,
 )
 from loqs.backends.state.stimstate import STIMQuantumState
-from loqs.core import Frame, HistoryResults, Instruction, ProgramResults
+from loqs.core import Frame, HistoryResults, Instruction
+from loqs.core.baseprogramresults import BaseProgramResults
 
 # Per instrument name: (basis, measures, resets)
 _INSTRUMENTS = {
@@ -304,7 +305,7 @@ def _shot_record(shot: Any, order: tuple) -> NDArray:
 
 def stim_record_from_outcomes(
     circuit: STIMPhysicalCircuit | stim.Circuit,
-    outcomes: ProgramResults | Sequence[Any],
+    outcomes: BaseProgramResults | Sequence[Any],
 ) -> StimRecord:
     """Rebuild STIM's measurement record, detectors and observables.
 
@@ -328,7 +329,7 @@ def stim_record_from_outcomes(
     Raises
     ------
     TypeError
-        If `outcomes` is a [](api:ProgramResults) that keeps only outputs.
+        If `outcomes` is a [](api:BaseProgramResults) that keeps only outputs.
 
     ValueError
         If a qubit's number of outcomes differs from the circuit's, or a
@@ -340,7 +341,7 @@ def stim_record_from_outcomes(
     """
     if not isinstance(circuit, STIMPhysicalCircuit):
         circuit = STIMPhysicalCircuit(circuit, suppress_tick_warning=True)
-    if isinstance(outcomes, ProgramResults) and not isinstance(
+    if isinstance(outcomes, BaseProgramResults) and not isinstance(
         outcomes, HistoryResults
     ):
         raise TypeError(

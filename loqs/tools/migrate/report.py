@@ -67,11 +67,6 @@ class ManualReviewItem(_LocatedItem):
     suggest one of those flags at the end of a run; `None` for anything
     else."""
 
-    api_version: str = "1.2"
-    """The release whose API change this item is about, written into the
-    comment [](api:annotate_manual_review) puts above the flagged line
-    (`pre-<api_version> API`)."""
-
 
 @dataclass
 class RewriteItem(_LocatedItem):
@@ -176,6 +171,7 @@ def remap_rewrites(
     return _remap_located_items(old_source, new_source, rewrites)
 
 
+_MANUAL_REVIEW_COMMENT_PREFIX = "# LOQS-MIGRATE (pre-1.2 API): "
 _MANUAL_REVIEW_COMMENT_MAX_LINES = 2
 _MANUAL_REVIEW_COMMENT_WIDTH = 88
 
@@ -184,9 +180,8 @@ def annotate_manual_review(
     source: str, manual_review: Sequence[ManualReviewItem]
 ) -> tuple[str, list[ManualReviewItem]]:
     """Insert a short comment directly above each flagged line in
-    `source`, wrapped to at most two lines and naming the release whose
-    API change the item is about (its `api_version`, 1.2 unless set; 1.4
-    for the `ProgramResults` flags), so a later reader of the migrated file
+    `source`, wrapped to at most two lines and explicitly naming v1.2 as
+    the API-transition point, so a later reader of the migrated file
     itself -- not just this tool's own stdout, which is easy to lose
     track of once a run is over -- can find what still needs a look.
 
@@ -236,7 +231,6 @@ def annotate_manual_review(
             message=item.message,
             cell=item.cell,
             kind=item.kind,
-            api_version=item.api_version,
         )
         for item in manual_review
     ]
@@ -250,7 +244,7 @@ def annotate_manual_review(
         target_line = lines[line - 1]
         indent = target_line[: len(target_line) - len(target_line.lstrip())]
         comment_lines = [
-            f"{indent}# LOQS-MIGRATE (pre-{item.api_version} API): {text}\n"
+            f"{indent}{_MANUAL_REVIEW_COMMENT_PREFIX}{text}\n"
             for item in items_by_line[line]
             for text in wrapped_by_id[id(item)]
         ]

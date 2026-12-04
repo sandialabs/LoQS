@@ -28,7 +28,7 @@ from loqs.internal.swmrledger import (
     held_swmr_writer,
     mark_ledger_item_done,
 )
-from loqs.core.programresults import ProgramResults, _seed_from_stored
+from loqs.core.baseprogramresults import BaseProgramResults, _seed_from_stored
 from loqs.core.history import (
     History,
     HistoryLike,
@@ -99,12 +99,13 @@ def _mark_shot_batch_done(
     ledger_group["wall_clock_times"].flush()
 
 
-class HistoryResults(ProgramResults):
-    """The full-history kind of [](api:ProgramResults).
+class HistoryResults(BaseProgramResults):
+    """The full-history kind of [](api:BaseProgramResults).
 
     This class stores the shot histories and provides methods for collecting
     and analyzing data from the executed shots. It is what
-    [](api:QuantumProgram.run) returns.
+    [](api:QuantumProgram.run) returns. It was named `ProgramResults` before
+    1.4, and that old name is a deprecated alias of this class.
     """
 
     _CACHE_ON_SERIALIZE: ClassVar[bool] = True

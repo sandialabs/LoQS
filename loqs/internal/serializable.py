@@ -212,8 +212,8 @@ IMPORT_LOCATION_CHANGES_BY_VERSION: dict[
         ),
     },
     3: {
-        # ProgramResults became the abstract umbrella; what older files
-        # stored under that name is the full-history kind.
+        # ProgramResults was renamed HistoryResults; files stored under the
+        # old name relocate to it.
         ("loqs.core.programresults", "ProgramResults"): (
             "loqs.core.historyresults",
             "HistoryResults",
@@ -228,8 +228,8 @@ SERIALIZATION_VERSION = 3
 1: HDF5 encoding now available. Backwards compatible to version 0.
 2: `*CastableTypes` -> `*Like` renames and several class removals/
    relocations; see IMPORT_LOCATION_CHANGES_BY_VERSION.
-3: `ProgramResults` became the umbrella type; results stored under it
-   relocate to `HistoryResults`. Node shapes are the same as version 2.
+3: `ProgramResults` was renamed `HistoryResults`; files stored under the
+   old name relocate to it. Node shapes are the same as version 2.
 """
 
 INSTANCE_ATTRS_KEY = "$instance"

@@ -13,6 +13,8 @@ These are primarily objects used for high-level objects that store or
 orchestrate the execution of logical qubit simulation.
 """
 
+from typing import TYPE_CHECKING, Any
+
 # First for import reasons
 from .frame import Frame
 from .history import History
@@ -41,11 +43,12 @@ from .compiledprogram import CompiledProgram
 
 # After QECCodePatch
 from .quantumprogram import QuantumProgram
-from .programresults import ProgramResults
+from .programresults import _deprecated_program_results
+from .baseprogramresults import BaseProgramResults
 from .historyresults import HistoryResults
 from .outputresults import OutputResults
 
-# After ProgramResults
+# After BaseProgramResults
 from .historydatacollector import (
     HistoryDataCollector,
     HistoryDataCollectorLike,
@@ -63,3 +66,13 @@ from loqs.internal.serializable import Serializable
 install_legacy_module_aliases_for_relocations(
     Serializable._get_cumulative_changes(0)
 )
+
+if TYPE_CHECKING:
+    from loqs.core.historyresults import HistoryResults as ProgramResults
+
+
+def __getattr__(name: str) -> Any:
+    # The deprecated 1.3 name of HistoryResults; see loqs.core.programresults.
+    if name == "ProgramResults":
+        return _deprecated_program_results()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

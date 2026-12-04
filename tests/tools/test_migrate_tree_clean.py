@@ -49,9 +49,6 @@ _EXPECTED_EXCEPTIONS = {
     # Tests exercising STIMDictNoiseModel's legacy construction shim
     # directly, which requires deliberately constructing it by name.
     "tests/backends/model/test_dictmodel.py",
-    # Builds ProgramResults directly on purpose, to test the deprecated
-    # call; the call pass would rewrite those calls and flag the file.
-    "tests/core/test_programresults.py",
 }
 
 

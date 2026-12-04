@@ -37,13 +37,6 @@ old `GateRep`/`InstrumentRep` enum member as `reptype` -- fails on that
 attribute access before a shim could ever run), so flagging rather than
 either rewriting or hard-erroring is the honest outcome here.
 
-`ProgramResults` is left out of the table altogether, with no entry at
-all: its decode-time target (`HistoryResults`) is right for files written
-before 1.4, but in 1.4 source `ProgramResults` is the umbrella over both
-result kinds, so rewriting its type uses would narrow them. Only direct
-calls are old code; they are rewritten by
-[](api:loqs.tools.migrate.programresults).
-
 [](api:Serializable._update_imports) is a thin wrapper around this same
 function, so frozen function source and whole user source files share one
 rewrite mechanism. Both rewrite passes resolve real code references via
@@ -54,9 +47,9 @@ and every usage site together. Neither rewrites or flags a name inside
 a quoted annotation (`x: "PatchDict"`), which keeps its old name.
 
 Same-module renames (the `*CastableTypes` -> `*Like` renames, the
-instrument-rep rename and the `PatchDict` re-exports) go through LoQS's
-own pass, which keeps the user's import style: module aliases, `as`
-names and import placement. `RenameCommand` writes such a rename reached
+instrument-rep rename and the `PatchDict` and `ProgramResults`
+re-exports) go through LoQS's own pass, which keeps the user's import
+style: module aliases, `as` names and import placement. `RenameCommand` writes such a rename reached
 through `import a.b as x` as `a.b.New` without binding `a` (#161), and
 drops the from-import when the file also has `import a.b`. Module-changing
 renames use `libcst`'s `RenameCommand`
@@ -118,12 +111,7 @@ so this occurrence reads as intentional, not a stray leftover reference.
 """
 
 RENAMES: dict[tuple[str, str], tuple[str, str] | None] = {
-    # `ProgramResults` is left out, not mapped to `None` (module docstring).
-    **{
-        key: value
-        for key, value in Serializable._get_cumulative_changes(0).items()
-        if key != ("loqs.core.programresults", "ProgramResults")
-    },
+    **Serializable._get_cumulative_changes(0),
     # ZBasis...InstrumentRep -> OutcomeOperationDictInstrumentRep: no
     # decode-time entry exists for this one, since the old name never
     # appeared in a shipped release -- but a user working off an
@@ -153,6 +141,9 @@ RENAMES: dict[tuple[str, str], tuple[str, str] | None] = {
         "PatchLayout",
     ),
     ("loqs.core", "PatchDict"): ("loqs.core", "PatchLayout"),
+    # Same for ProgramResults (1.3's name of HistoryResults): real code
+    # imports it from loqs.core, not from its defining module.
+    ("loqs.core", "ProgramResults"): ("loqs.core", "HistoryResults"),
 }
 """`(old_module, old_name) -> (new_module, new_name) | None` (`None` means
 deleted outright, not relocated -- rewriting flags real remaining code
