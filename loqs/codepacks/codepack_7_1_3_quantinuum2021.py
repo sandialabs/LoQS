@@ -259,6 +259,7 @@ def create_qec_code(  # noqa: C901 -- constructs [[7,1,3]] QEC code with multipl
         new_patch.data["logical_pauli_frame"] = logical_pauli_frame
         new_patch.data["latest_syndrome"] = latest_syndrome
 
+        patches = patches.copy()
         patches[patch_label] = new_patch
 
         return Frame(
@@ -298,6 +299,7 @@ def create_qec_code(  # noqa: C901 -- constructs [[7,1,3]] QEC code with multipl
         new_patch.data["logical_pauli_frame"] = logical_pauli_frame
         new_patch.data["latest_syndrome"] = latest_syndrome
 
+        patches = patches.copy()
         patches[patch_label] = new_patch
 
         return Frame(
@@ -755,7 +757,9 @@ def _create_adaptive_qec_instructions(instructions, qubits):
         # S_previous in paper
         last_syndromes = patch.data.get("latest_syndrome", [0] * 6)
         # \Delta S^f in paper. Here because we may have populated half of it in first step
-        flag_syndrome_diff = patch.data.get("flagged_syndrome_diff", [0] * 6)
+        flag_syndrome_diff = list(
+            patch.data.get("flagged_syndrome_diff", [0] * 6)
+        )
 
         # Compute flagged syndrome diffs for these three checks
         flag_syndromes = {
@@ -801,6 +805,7 @@ def _create_adaptive_qec_instructions(instructions, qubits):
             # Delete flag syndrome
             new_patch.data.pop("flagged_syndrome_diff", None)
 
+        patches = patches.copy()
         patches[patch_label] = new_patch
 
         return Frame(
@@ -894,7 +899,9 @@ def _create_adaptive_qec_instructions(instructions, qubits):
         # S_previous in paper
         last_syndromes = patch.data.get("latest_syndrome", [0] * 6)
         # Whether to apply logical X or Z corrections, i.e. Correction col in Table I/II
-        logical_pauli_frame = patch.data.get("logical_pauli_frame", [0, 0])
+        logical_pauli_frame = list(
+            patch.data.get("logical_pauli_frame", [0, 0])
+        )
         # \Delta S^f in paper
         flagged_syndrome_diff = patch.data.get(
             "flagged_syndrome_diff", [None] * 6
@@ -941,6 +948,7 @@ def _create_adaptive_qec_instructions(instructions, qubits):
         new_patch.data["logical_pauli_frame"] = logical_pauli_frame
         new_patch.data.pop("flagged_syndrome_diff", None)
 
+        patches = patches.copy()
         patches[patch_label] = new_patch
 
         return Frame(
