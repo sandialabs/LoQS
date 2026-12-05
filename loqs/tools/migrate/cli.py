@@ -261,7 +261,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="loqs-migrate",
         description=(
-            "Rewrite .py/.ipynb/MyST Markdown source still using pre-1.2 LoQS APIs."
+            "Rewrite .py/.ipynb/MyST Markdown source still using pre-1.2 LoQS "
+            "APIs, and 1.4's rename of ProgramResults to HistoryResults."
         ),
         epilog=(
             "Exit codes: 2 if any file could not be processed or written, "

@@ -23,7 +23,8 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 import tarfile
 from typing import Any, ClassVar, cast
 
-from loqs.core import ProgramResults, QuantumProgram
+from loqs.core import QuantumProgram
+from loqs.core.baseprogramresults import BaseProgramResults
 from loqs.core.historydatacollector import (
     HistoryDataCollector,
     HistoryDataCollectorLike,
@@ -83,7 +84,7 @@ def _build_program_for_circuit(
 
 
 def _collect_program_outcomes(
-    program_results: ProgramResults,
+    program_results: BaseProgramResults,
     collect_shot_data_args: Sequence[HistoryDataCollectorLike],
 ) -> list[str]:
     """Extract one outcome-label string per shot from a single program's results.

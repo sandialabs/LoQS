@@ -47,9 +47,9 @@ and every usage site together. Neither rewrites or flags a name inside
 a quoted annotation (`x: "PatchDict"`), which keeps its old name.
 
 Same-module renames (the `*CastableTypes` -> `*Like` renames, the
-instrument-rep rename and the `PatchDict` re-exports) go through LoQS's
-own pass, which keeps the user's import style: module aliases, `as`
-names and import placement. `RenameCommand` writes such a rename reached
+instrument-rep rename and the `PatchDict` and `ProgramResults`
+re-exports) go through LoQS's own pass, which keeps the user's import
+style: module aliases, `as` names and import placement. `RenameCommand` writes such a rename reached
 through `import a.b as x` as `a.b.New` without binding `a` (#161), and
 drops the from-import when the file also has `import a.b`. Module-changing
 renames use `libcst`'s `RenameCommand`
@@ -141,6 +141,9 @@ RENAMES: dict[tuple[str, str], tuple[str, str] | None] = {
         "PatchLayout",
     ),
     ("loqs.core", "PatchDict"): ("loqs.core", "PatchLayout"),
+    # Same for ProgramResults (1.3's name of HistoryResults): real code
+    # imports it from loqs.core, not from its defining module.
+    ("loqs.core", "ProgramResults"): ("loqs.core", "HistoryResults"),
 }
 """`(old_module, old_name) -> (new_module, new_name) | None` (`None` means
 deleted outright, not relocated -- rewriting flags real remaining code

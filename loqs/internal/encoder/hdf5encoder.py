@@ -50,6 +50,7 @@ def _decode_hdf5_serializable_version_v1(encoded):
 
 
 _decode_hdf5_serializable_version.alias(2, same_as=1)
+_decode_hdf5_serializable_version.alias(3, same_as=2)
 
 
 # ---- hdf5_cached_obj ----
@@ -67,6 +68,7 @@ def _decode_hdf5_cached_obj_version_v1(encoded):
 
 
 _decode_hdf5_cached_obj_version.alias(2, same_as=1)
+_decode_hdf5_cached_obj_version.alias(3, same_as=2)
 
 
 # ---- hdf5_iterable ----
@@ -84,6 +86,7 @@ def _decode_hdf5_iterable_version_v1(list_group):
 
 
 _decode_hdf5_iterable_version.alias(2, same_as=1)
+_decode_hdf5_iterable_version.alias(3, same_as=2)
 
 
 # ---- hdf5_dict ----
@@ -98,6 +101,7 @@ def _decode_hdf5_dict_version_v1(dict_group):
 
 
 _decode_hdf5_dict_version.alias(2, same_as=1)
+_decode_hdf5_dict_version.alias(3, same_as=2)
 
 
 # ---- hdf5_array ----
@@ -114,6 +118,7 @@ def _decode_hdf5_array_version_v1(array_group):
 
 
 _decode_hdf5_array_version.alias(2, same_as=1)
+_decode_hdf5_array_version.alias(3, same_as=2)
 
 
 # ---- hdf5_class ----
@@ -128,6 +133,7 @@ def _decode_hdf5_class_version_v1(class_group):
 
 
 _decode_hdf5_class_version.alias(2, same_as=1)
+_decode_hdf5_class_version.alias(3, same_as=2)
 
 
 # ---- hdf5_function ----
@@ -151,6 +157,7 @@ def _decode_hdf5_function_version_v1(function_group):
 
 
 _decode_hdf5_function_version.alias(2, same_as=1)
+_decode_hdf5_function_version.alias(3, same_as=2)
 
 
 # ---- hdf5_primitive ----
@@ -163,6 +170,7 @@ def _decode_hdf5_primitive_version_v1(encoded):
 
 
 _decode_hdf5_primitive_version.alias(2, same_as=1)
+_decode_hdf5_primitive_version.alias(3, same_as=2)
 
 
 _HDF5_DECODE_VERSION: contextvars.ContextVar[int | None] = (
@@ -241,9 +249,12 @@ retrofitting one later. The blob's own *contents* need no separate registry
 version-aware decode path."""
 
 
-@_decode_hdf5_collapsed_version.register(SERIALIZATION_VERSION)
-def _decode_hdf5_collapsed_version_current(encoded):
+@_decode_hdf5_collapsed_version.register(2)
+def _decode_hdf5_collapsed_version_2(encoded):
     assert isinstance(encoded, h5py.Dataset)
+
+
+_decode_hdf5_collapsed_version.alias(3, same_as=2)
 
 
 def _contains_no_array(
@@ -370,7 +381,7 @@ _FORCE_REAL_GROUP: contextvars.ContextVar[bool] = contextvars.ContextVar(
 """Set for the duration of encoding one specific child's value, forcing
 *that* child's own direct children to skip collapse consideration too --
 propagates a `Serializable._NO_COLLAPSE_ATTRS` exemption exactly one level
-deeper (e.g. from `ProgramResults.shot_histories` into the dict's own
+deeper (e.g. from `HistoryResults.shot_histories` into the dict's own
 keys/values element lists), then is consumed (reset to the default) by the
 very next `_partition_and_encode_children` call, so collapse resumes
 normally any deeper than that."""

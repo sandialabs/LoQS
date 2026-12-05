@@ -320,7 +320,7 @@ runner_with_override = NoiseSweepRunner(
 
 ## Keeping raw shot data with `keep_shot_results`
 
-By default, each sweep point's raw `ProgramResults` (the full per-shot histories) is discarded as
+By default, each sweep point's raw `HistoryResults` (the full per-shot histories) is discarded as
 soon as its failure rate has been extracted -- only the summary `NoiseSweepResult` is kept. If you
 want to dig into the raw shot data later (e.g. to try a different pass/fail criterion without
 re-running anything), construct the `NoiseSweepRunner` with a `CheckpointConfig` setting
@@ -348,14 +348,14 @@ runner_kept = NoiseSweepRunner(
 )
 
 result_kept = runner_kept.run()
-# Access the raw ProgramResults for each sweep point via the runner instance
+# Access the raw HistoryResults for each sweep point via the runner instance
 print(list(runner_kept._program_results.keys()))
 ```
 
 ```{code-cell} ipython3
 from collections import Counter
 
-# Look at the raw ProgramResults for the strength=0.12 point (index 3, the noisiest one we
+# Look at the raw HistoryResults for the strength=0.12 point (index 3, the noisiest one we
 # swept) and examine the distribution of raw outcomes, rather than just the pass/fail rate.
 raw_results = runner_kept._program_results[3]
 Counter(raw_results.collect_shot_data("logical_measurement", -1))

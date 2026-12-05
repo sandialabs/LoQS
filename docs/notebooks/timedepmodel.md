@@ -484,7 +484,7 @@ It's our first time interacting with the ``MeasurementOutcome`` object directly,
 
 ```{code-cell} ipython3
 # We could grab all the measurement outcomes like we were before
-# (Here I'm just using the collect_data on a single History for a shot, same syntax as collect_shot_data on the ProgramResults)
+# (Here I'm just using the collect_data on a single History for a shot, same syntax as collect_shot_data on the HistoryResults)
 shot0_mos = results_td3.shot_histories[0].collect_data("measurement_outcomes", "all", strip_none_entries=True)
 shot0_mos
 ```

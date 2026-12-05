@@ -28,11 +28,11 @@ from loqs.internal.encoder.hdf5encoder import (
     _COLLAPSED_BLOB_NAME,
     _get_version,
 )
-from loqs.internal.serializable import (
-    INSTANCE_ATTRS_KEY,
-    SERIALIZATION_VERSION,
-    Serializable,
-)
+from loqs.internal.serializable import INSTANCE_ATTRS_KEY, Serializable
+
+# Versions 2 and 3 store every node in the same shape (the decoders alias
+# them), so the reader navigates either.
+_READABLE_VERSIONS = (2, 3)
 
 
 class Unnavigable(Exception):
@@ -92,7 +92,7 @@ def _object(node: Any, cls: type) -> Any:
         or attrs.get("module") != cls.__module__
         or attrs.get("class") != cls.__name__
         or attrs.get("cache_type", "source") != "source"
-        or _version(node) != SERIALIZATION_VERSION
+        or _version(node) not in _READABLE_VERSIONS
     ):
         raise Unnavigable(f"not a plain {cls.__name__} node")
     return node
@@ -117,7 +117,7 @@ def _elements(node: Any) -> list:
     if isinstance(node, dict):
         if (
             node.get("encode_type") != "iterable"
-            or _version(node) != SERIALIZATION_VERSION
+            or _version(node) not in _READABLE_VERSIONS
         ):
             raise Unnavigable("not an encoded list")
         return node["items"]
@@ -125,7 +125,7 @@ def _elements(node: Any) -> list:
     if (
         group is None
         or group.attrs.get("storage_format", "groups") != "groups"
-        or _version(group) != SERIALIZATION_VERSION
+        or _version(group) not in _READABLE_VERSIONS
     ):
         raise Unnavigable("not a groups-format list")
     children = _children(group)
@@ -137,7 +137,7 @@ def _items(node: Any, cache: Any) -> dict:
     if isinstance(node, dict):
         if (
             node.get("encode_type") != "dict"
-            or _version(node) != SERIALIZATION_VERSION
+            or _version(node) not in _READABLE_VERSIONS
         ):
             raise Unnavigable("not an encoded dict")
         items = node["items"]
@@ -146,7 +146,7 @@ def _items(node: Any, cache: Any) -> dict:
             raise Unnavigable("tuple-shaped key")
         return items
     group = node.get("dict")
-    if group is None or _version(group) != SERIALIZATION_VERSION:
+    if group is None or _version(group) not in _READABLE_VERSIONS:
         raise Unnavigable("not an encoded dict group")
     keys: Any = Serializable.decode(
         group["keys"], format="hdf5", decode_cache=cache

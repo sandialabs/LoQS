@@ -979,7 +979,7 @@ class TestResolvingDecodeCache:
         order, must resolve it through the re-pointed cache; a cache
         still pointing at an earlier file fails to resolve it.
         """
-        from loqs.core import ProgramResults
+        from loqs.core import HistoryResults
         from loqs.core.history import History
         from pathlib import Path
         import tempfile
@@ -987,7 +987,7 @@ class TestResolvingDecodeCache:
         with tempfile.TemporaryDirectory() as temp_dir:
             checkpoint_dir = Path(temp_dir) / "checkpoints"
 
-            writer = ProgramResults()
+            writer = HistoryResults()
             shared = MockSerializable(name="shared", value=7)
 
             for shot in range(3):
@@ -1001,7 +1001,7 @@ class TestResolvingDecodeCache:
 
             # Lazy consumer: each call opens its own h5py.File but reuses
             # the store's one canonical decode cache.
-            reader = ProgramResults()
+            reader = HistoryResults()
             reader._checkpoint_dir = checkpoint_dir
 
             for shot in (2, 1, 0):

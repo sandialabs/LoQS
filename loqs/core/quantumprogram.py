@@ -53,7 +53,7 @@ from loqs.core.instructions.instructionstack import (
 from loqs.core.qeccode import QECCode
 from loqs.core.recordables import PatchLayout
 from loqs.core.recordables.patchlayout import PatchLayoutLike
-from loqs.core.programresults import ProgramResults, _held_shot_ledger
+from loqs.core.historyresults import HistoryResults, _held_shot_ledger
 from loqs.internal import Displayable, pin_worker_threads, worker_id
 from loqs.internal.legacy import legacy_name_hint
 from loqs.internal.checkpointstore import (
@@ -448,7 +448,7 @@ class QuantumProgram(Displayable):
         self,
         checkpoint_dir: str | Path | None,
         num_shots: int,
-        max_frame_limit: int,
+        max_frame_limit: int | None,
         resume: bool,
         force_resume: bool,
         results_filename: str = "results.h5",
@@ -583,11 +583,11 @@ class QuantumProgram(Displayable):
     def _run_serial_checkpointed(
         self,
         remaining: list[int],
-        max_frame_limit: int,
+        max_frame_limit: int | None,
         root: SeedSequence,
         checkpoint_batch_size: int,
         checkpoint_dir: str | Path | None,
-        program_results: ProgramResults,
+        program_results: HistoryResults,
         progress: _ShotProgress,
     ) -> None:
         """Serially compute every shot in `remaining`, flushing to the
@@ -624,12 +624,12 @@ class QuantumProgram(Displayable):
     def _run_parallel_checkpointed(
         self,
         remaining: list[int],
-        max_frame_limit: int,
+        max_frame_limit: int | None,
         root: SeedSequence,
         checkpoint_batch_size: int,
         checkpoint_dir: str | Path | None,
         shot_executor: SubmitExecutor,
-        program_results: ProgramResults,
+        program_results: HistoryResults,
         progress: _ShotProgress,
     ) -> None:
         """Dispatch `remaining` to `shot_executor` in `checkpoint_batch_size`-
@@ -743,7 +743,7 @@ class QuantumProgram(Displayable):
     def run(
         self,
         num_shots: int = 1,
-        max_frame_limit: int = 100,
+        max_frame_limit: int | None = None,
         shot_executor: SubmitExecutor | None = None,
         verbose: bool = True,
         checkpoint: bool = False,
@@ -754,10 +754,10 @@ class QuantumProgram(Displayable):
         n_shot_batches: int | None = None,
         results_filename: str = "results.h5",
         progress_callback: Callable[[int, int], None] | None = None,
-    ) -> ProgramResults:
+    ) -> HistoryResults:
         """Execute some shots of this [](api:QuantumProgram).
 
-        This returns a [](api:ProgramResults) object containing the shot histories and wall-clock timing metadata.
+        This returns a [](api:HistoryResults) object containing the shot histories and wall-clock timing metadata.
 
         Parameters
         ----------
@@ -766,9 +766,10 @@ class QuantumProgram(Displayable):
 
         max_frame_limit:
             A maximum number of frames to execute before terminating.
-            Defaults to 100, which is sufficient for most small circuits,
-            but this may need to be (significantly) increased for long
-            circuits.
+            The default `None` means no limit; with no limit, a program
+            that never empties its stack runs until interrupted. An
+            integer stops the shot after that many frames with a warning
+            and a truncated history.
 
         shot_executor:
             A [](api:SubmitExecutor) (e.g. a `loky.get_reusable_executor()`
@@ -792,13 +793,13 @@ class QuantumProgram(Displayable):
             The sole gate for whether any checkpoint file gets read or
             written -- `checkpoint_batch_size`/`checkpoint_dir` being set
             alone does not enable checkpointing. A checkpointed run evicts
-            each shot from the returned [](api:ProgramResults)'s
+            each shot from the returned [](api:HistoryResults)'s
             `shot_histories` once it's written, bounding this process's
             memory; shots read back via
-            [](api:ProgramResults.get_shot_history),
-            [](api:ProgramResults.collect_shot_data) or
-            [](api:ProgramResults.load_checkpoint).
-            [](api:ProgramResults.shot_wall_clock_times) is not evicted and
+            [](api:HistoryResults.get_shot_history),
+            [](api:HistoryResults.collect_shot_data) or
+            [](api:HistoryResults.load_checkpoint).
+            [](api:HistoryResults.shot_wall_clock_times) is not evicted and
             stays fully in memory.
 
         resume:
@@ -829,7 +830,7 @@ class QuantumProgram(Displayable):
             its own payload file and marks it done in its own SWMR progress
             ledger; once every batch has returned, `run()` merges every
             payload into one final, bounded-memory-streamed `results.h5`
-            (see [](api:ProgramResults.consolidate_checkpoints)). With no
+            (see [](api:HistoryResults.consolidate_checkpoints)). With no
             `shot_executor` (serial), there is only ever one writer, so
             shots are appended directly to that same `results.h5` with no
             merge step. Set to `1` to checkpoint
@@ -882,9 +883,9 @@ class QuantumProgram(Displayable):
 
         Returns
         -------
-        ProgramResults
-            A [](api:ProgramResults) object containing the shot histories and
-            [](api:ProgramResults.shot_wall_clock_times) (wall-clock timing
+        HistoryResults
+            A [](api:HistoryResults) object containing the shot histories and
+            [](api:HistoryResults.shot_wall_clock_times) (wall-clock timing
             metadata for each shot).
         """
 
@@ -935,7 +936,7 @@ class QuantumProgram(Displayable):
 
         root = self._resolve_root_seed(stored_root)
 
-        program_results = ProgramResults(
+        program_results = HistoryResults(
             name=f"Results for {self.name}",
             parent_program=self,
             checkpoint_enabled=checkpoint_enabled,
@@ -1095,7 +1096,7 @@ class QuantumProgram(Displayable):
     @staticmethod
     def _run_shot_batch_worker(
         program: "QuantumProgram",
-        max_frame_limit: int,
+        max_frame_limit: int | None,
         root: SeedSequence,
         shot_indices: list[int],
         checkpoint_dir: str | Path | None,
@@ -1105,7 +1106,7 @@ class QuantumProgram(Displayable):
 
         # Named after the run's canonical file, so checkpoint() finds the
         # driver's snapshot.
-        batch_results = ProgramResults(results_filename=results_filename)
+        batch_results = HistoryResults(results_filename=results_filename)
         for shot_index in shot_indices:
             start_time = time.perf_counter()
             history = QuantumProgram._run_shot(
@@ -1135,7 +1136,7 @@ class QuantumProgram(Displayable):
     @staticmethod
     def _run_shot(  # noqa: C901
         program: QuantumProgram,
-        max_frame_limit: int,
+        max_frame_limit: int | None,
         root: SeedSequence,
         shot_index: int,
     ):
@@ -1182,7 +1183,9 @@ class QuantumProgram(Displayable):
 
         stack = program.instruction_stack
 
-        while num_frames < max_frame_limit and len(stack):
+        while len(stack) and (
+            max_frame_limit is None or num_frames < max_frame_limit
+        ):
 
             inst_label, stack = stack.pop_instruction()
 

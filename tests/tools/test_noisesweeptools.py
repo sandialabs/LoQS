@@ -9,7 +9,7 @@ import warnings
 import numpy as np
 import pytest
 
-from loqs.core import Frame, Instruction, QuantumProgram
+from loqs.core import Frame, Instruction, OutputResults, QuantumProgram
 from loqs.backends.state import NumpyStatevectorQuantumState
 from loqs.internal.seeding import seed_sequence_to_dict
 from loqs.tools import paralleltools
@@ -18,6 +18,7 @@ from loqs.tools.noisesweeptools import (
     NoiseSweepResult,
     NoiseSweepRunner,
     compare_noise_sweeps,
+    _compute_failure_rate,
     plot_noise_sweep,
 )
 from loqs.tools.paralleltools import ParallelStrategy
@@ -239,6 +240,16 @@ class TestSerialization:
             },
         )
         assert runner.build_program(0).default_noise_model == 0.1
+
+
+class TestReduce:
+    def test_failure_rate_from_output_results(self):
+        outcomes = [[0, 1], [0, 1], [1, 1], [0, 1]]
+        results = OutputResults(
+            {"out": np.array(outcomes)}, collectors=["out"]
+        )
+        rate, _ = _compute_failure_rate(results, ["out"], [[0, 1]], 4)
+        assert rate == 0.25
 
 
 class TestRun:

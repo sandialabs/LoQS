@@ -303,11 +303,6 @@ class MultiProgramRunner(Serializable, Generic[T]):
         self.item_key_fn: Callable[[Any], str] | None = None
         self._item_store_cache: CheckpointStore | None = None
         self.run_kwargs = dict(run_kwargs) if run_kwargs is not None else {}
-        if "max_frame_limit" not in self.run_kwargs:
-            warnings.warn(
-                "run_kwargs did not specify 'max_frame_limit'; defaulting to 1_000_000."
-            )
-            self.run_kwargs["max_frame_limit"] = 1_000_000
         if (
             "checkpoint_dir" in self.run_kwargs
             and self.shot_checkpoint_dir is not None
@@ -772,9 +767,9 @@ class MultiProgramRunner(Serializable, Generic[T]):
     def _make_lazy_program_results(
         self, store: CheckpointStore, index: int
     ) -> Any:
-        """Construct a lazy-loading ProgramResults for a nested entry.
+        """Construct a lazy-loading HistoryResults for a nested entry.
 
-        Creates a ProgramResults configured to load shots through the
+        Creates a HistoryResults configured to load shots through the
         store's nested view of the `_program_results` entry at `index`.
         Only `shot_wall_clock_times` comes from this runner. `num_shots`,
         `max_frame_limit`, `name` and `parent_program` are per item, so
@@ -790,12 +785,12 @@ class MultiProgramRunner(Serializable, Generic[T]):
 
         Returns
         -------
-        ProgramResults
-            A new ProgramResults configured for nested lazy loading.
+        HistoryResults
+            A new HistoryResults configured for nested lazy loading.
         """
-        from loqs.core.programresults import ProgramResults
+        from loqs.core.historyresults import HistoryResults
 
-        pr = ProgramResults(
+        pr = HistoryResults(
             shot_wall_clock_times=dict(
                 self.shot_wall_clock_times.get(index, {})
             ),
@@ -1210,7 +1205,7 @@ def _write_item_checkpoint_with_ledger(
 def _load_kept_program_results(
     shot_dir: Path | None, results_filename: str = "results.h5"
 ) -> Any:
-    """Load an item's kept `ProgramResults` from its shot checkpoint.
+    """Load an item's kept `HistoryResults` from its shot checkpoint.
 
     Raises a `RuntimeError` naming `shot_dir` when there is no per-item
     shot directory, no canonical file, no stored `num_shots`, or any shot
@@ -1223,7 +1218,7 @@ def _load_kept_program_results(
     results_filename : str, optional
         Filename of the shot store's canonical file (default "results.h5").
     """
-    from loqs.core.programresults import ProgramResults
+    from loqs.core.historyresults import HistoryResults
 
     if shot_dir is None:
         raise RuntimeError(
@@ -1250,7 +1245,7 @@ def _load_kept_program_results(
             f"Cannot keep shot results: {len(absent)} shots are missing "
             f"from {shot_dir}, starting with {absent[:5]}."
         )
-    pr = ProgramResults(results_filename=results_filename)
+    pr = HistoryResults(results_filename=results_filename)
     pr.load_checkpoint(checkpoint_dir=shot_dir)
     return pr
 
@@ -1275,7 +1270,7 @@ def _process_and_checkpoint_item(
     `{"_reduced_results": ...}` is returned (the sole key `on_item_done`
     reads); otherwise every worker result attribute is returned, keyed by
     canonical name, for the no-checkpoint branch's in-memory store. With
-    `keep_shot_results`, the item's `ProgramResults` is loaded from its shot
+    `keep_shot_results`, the item's `HistoryResults` is loaded from its shot
     checkpoint into the payload, and never returned across a pickle
     boundary.
 
