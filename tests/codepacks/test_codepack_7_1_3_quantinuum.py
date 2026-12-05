@@ -335,3 +335,50 @@ class TestSteaneCodepack:
                 "logical_measurement" in frame
                 for frame in results.shot_histories[shot]
             )
+
+    # Frames share an unchanged layout, so each must keep its recorded patches.
+    # The Z error on D4 runs both flagged checks and a decoder flip of H's frame.
+    def test_earlier_frames_keep_their_patch_data(
+        self, check_frames_keep_patches
+    ):
+        code = codepack_steane.create_qec_code(
+            circuit_backend=ListPhysicalCircuit
+        )
+        model = codepack_steane.create_ideal_model(
+            self.qubits,
+            gaterep=StimCircuitGateRep,
+            model_backend=DictNoiseModel,
+        )
+        code.instructions["Injected Data Error"] = (
+            builders.build_physical_circuit_instruction(
+                ListPhysicalCircuit(
+                    [[("Gzpi", "D4")]], qubit_labels=self.qubits
+                ),
+                name="Injected Data Error",
+            )
+        )
+        stack = [
+            {
+                "instruction": "Init State",
+                "state": len(self.qubits),
+                "qubit_labels": self.qubits,
+            },
+            {
+                "instruction": "Init Patch Steane",
+                "new_patch_label": "L0",
+                "qubits": self.qubits,
+            },
+            ("FT Zero Prep", "L0"),
+            ("H", "L0"),
+            ("Injected Data Error", "L0"),
+            ("Adaptive QEC", "L0"),
+            ("S", "L0"),
+            ("FT Logical X Measure", "L0"),
+        ]
+        QuantumProgram(
+            InstructionStack(stack),
+            default_noise_model=model,
+            state_type=STIMQuantumState,
+            patch_types={"Steane": code},
+        ).run()
+        check_frames_keep_patches()

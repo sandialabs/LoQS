@@ -488,6 +488,7 @@ def create_qec_code(  # noqa: C901 -- constructs surface-code QEC implementation
 
         new_patch.data["syndrome_history_X"] = new_hist_X
         new_patch.data["syndrome_history_Z"] = new_hist_Z
+        patches = patches.copy()
         patches[patch_label] = new_patch
 
         return Frame({"patches": patches})
@@ -668,6 +669,7 @@ def create_qec_code(  # noqa: C901 -- constructs surface-code QEC implementation
 
         new_patch.data["syndrome_history_X"] = hist_X
         new_patch.data["syndrome_history_Z"] = hist_Z
+        patches = patches.copy()
         patches[patch_label] = new_patch
 
         return Frame(
