@@ -1,5 +1,5 @@
 #####################################################################################################################
-# Logical Qubit Simulator (LoQS) v. 1.3.1                                                                         #
+# Logical Qubit Simulator (LoQS) v. 1.3.2                                                                         #
 # Copyright 2026 National Technology & Engineering Solutions of Sandia, LLC (NTESS).                                #
 # Under the terms of Contract DE-NA0003525 with NTESS, the U.S. Government retains certain rights in this software. #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except                  #
@@ -488,6 +488,7 @@ def create_qec_code(  # noqa: C901 -- constructs surface-code QEC implementation
 
         new_patch.data["syndrome_history_X"] = new_hist_X
         new_patch.data["syndrome_history_Z"] = new_hist_Z
+        patches = patches.copy()
         patches[patch_label] = new_patch
 
         return Frame({"patches": patches})
@@ -668,6 +669,7 @@ def create_qec_code(  # noqa: C901 -- constructs surface-code QEC implementation
 
         new_patch.data["syndrome_history_X"] = hist_X
         new_patch.data["syndrome_history_Z"] = hist_Z
+        patches = patches.copy()
         patches[patch_label] = new_patch
 
         return Frame(

@@ -646,3 +646,41 @@ class TestPhysicalCircuitInstructionSTIM:
         assert outcomes["0"] == [1]
         assert outcomes["1"] == [0]
         assert outcomes["2"] == [0]
+
+
+class TestBuildersLeaveGivenLayoutUnchanged:
+    """Frames share an unchanged layout, so builders must copy it."""
+
+    @staticmethod
+    def _code():
+        return QECCode(
+            instructions={},
+            template_qubits=["q0"],
+            template_data_qubits=["q0"],
+        )
+
+    def test_builder_remover_and_permute_copy_layout(self):
+        code = self._code()
+        original = PatchLayout({"L0": code.create_patch(["Q0"])})
+
+        built = builders.build_patch_builder_instruction(code).apply(
+            new_patch_label="L1",
+            qubits=["Q1"],
+            qec_code=code,
+            patches=original,
+        )["patches"]
+        assert sorted(original.keys()) == ["L0"]
+        assert sorted(built.keys()) == ["L0", "L1"]
+
+        removed = builders.build_patch_remover_instruction().apply(
+            del_patch_label="L0", patches=built
+        )["patches"]
+        assert sorted(built.keys()) == ["L0", "L1"]
+        assert sorted(removed.keys()) == ["L1"]
+
+        mapping = {"Q0": "Q2"}
+        permuted = builders.build_patch_permute_instruction(mapping).apply(
+            patch_label="L0", mapping=mapping, patches=built
+        )["patches"]
+        assert built["L0"].qubits == ["Q0"]
+        assert permuted["L0"].qubits == ["Q2"]

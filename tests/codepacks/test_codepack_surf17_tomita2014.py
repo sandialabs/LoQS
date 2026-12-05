@@ -330,3 +330,42 @@ class TestSurf17IdleLayout:
                 idle_layout="surf99",  # type: ignore
                 circuit_backend=PyGSTiPhysicalCircuit,
             )
+
+
+class TestSurf17FramesKeepPatchData:
+
+    # Frames share an unchanged layout, so each must keep its recorded patches
+    # through the decoder's and the logical H's patch updates.
+    def test_earlier_frames_keep_their_patches(
+        self, check_frames_keep_patches
+    ):
+        qubits = [f"D{i}" for i in range(9)] + ["A9"]
+        code = codepack_surf17.create_qec_code(
+            layout="surf10", circuit_backend=PyGSTiPhysicalCircuit
+        )
+        model = codepack_surf17.create_ideal_model(
+            qubits, gaterep=UnitaryGateRep, model_backend=DictNoiseModel
+        )
+        QuantumProgram(
+            InstructionStack(
+                [
+                    {
+                        "instruction": "Init State",
+                        "state": len(qubits),
+                        "qubit_labels": qubits,
+                    },
+                    {
+                        "instruction": "Init Patch SURF",
+                        "new_patch_label": "L0",
+                        "qubits": qubits,
+                    },
+                    ("Zero Prep", "L0"),
+                    ("QEC", "L0"),
+                    ("H", "L0"),
+                ]
+            ),
+            default_noise_model=model,
+            state_type=NumpyStatevectorQuantumState,
+            patch_types={"SURF": code},
+        ).run()
+        check_frames_keep_patches()

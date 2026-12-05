@@ -1,5 +1,5 @@
 #####################################################################################################################
-# Logical Qubit Simulator (LoQS) v. 1.3.1                                                                         #
+# Logical Qubit Simulator (LoQS) v. 1.3.2                                                                         #
 # Copyright 2026 National Technology & Engineering Solutions of Sandia, LLC (NTESS).                                #
 # Under the terms of Contract DE-NA0003525 with NTESS, the U.S. Government retains certain rights in this software. #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except                  #
@@ -730,6 +730,7 @@ def build_patch_builder_instruction(
         except Exception as e:
             raise ValueError("Failed to create patch in patch builder") from e
 
+        patches = patches.copy()
         patches[new_patch_label] = patch
 
         return Frame({"patches": patches})
@@ -823,6 +824,7 @@ def build_patch_remover_instruction(
             del_patch_label in patches
         ), f"Patch remover failed, could not find patch {del_patch_label}"
 
+        patches = patches.copy()
         del patches[del_patch_label]
 
         return Frame({"patches": patches})
@@ -918,6 +920,7 @@ def build_patch_permute_instruction(
 
         permuted_patch = code.create_patch(mapped_qubits)
 
+        patches = patches.copy()
         patches[patch_label] = permuted_patch
 
         return Frame({"patches": patches})
