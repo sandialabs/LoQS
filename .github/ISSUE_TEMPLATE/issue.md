@@ -54,7 +54,7 @@ import loqs
 
 ## Environment
 
-- LoQS version or commit: <!-- e.g. 1.3.1, or 84053ba -->
+- LoQS version or commit: <!-- e.g. 1.3.2, or 84053ba -->
 - Python version: <!-- e.g. 3.12 -->
 - OS: <!-- e.g. macOS 15, Ubuntu 24.04 -->
 

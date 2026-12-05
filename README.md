@@ -1,4 +1,4 @@
-# LoQS v1.3.1
+# LoQS v1.3.2
 
 [![tests](https://github.com/sandialabs/LoQS/actions/workflows/loqs-full.yml/badge.svg)](https://github.com/sandialabs/LoQS/actions/workflows/loqs-full.yml)
 [![coverage](https://coveralls.io/repos/github/sandialabs/LoQS/badge.svg?branch=main)](https://coveralls.io/github/sandialabs/LoQS)
