@@ -13,6 +13,8 @@
 [](api:stim_record_from_outcomes) rebuilds STIM's measurement record,
 detector events and observable flips from the outcomes of a LoQS run, and
 [](api:build_stim_decoder_instruction) decodes them with PyMatching.
+[](api:build_stim_memory_code) turns a STIM memory circuit into a
+[](api:QECCode) whose decoder follows the program's round count.
 """
 
 from __future__ import annotations
@@ -39,7 +41,8 @@ from loqs.backends.reps import (
     convert as convert_rep,
 )
 from loqs.backends.state.stimstate import STIMQuantumState
-from loqs.core import Frame, HistoryResults, Instruction
+from loqs.core import Frame, HistoryResults, Instruction, QECCode
+from loqs.core.instructions.builders import build_physical_circuit_instruction
 from loqs.core.baseprogramresults import BaseProgramResults
 
 # Per instrument name: (basis, measures, resets)
@@ -427,6 +430,37 @@ def _stim_decoder_batch(
     }
 
 
+def _decoder_dem(
+    circuit: stim.Circuit, dem: stim.DetectorErrorModel | None
+) -> str:
+    """The DEM text a decoder for `circuit` uses, checked at build time."""
+    try:
+        import pymatching  # noqa: F401
+    except ImportError as e:
+        raise ImportError(
+            "PyMatching is not installed, cannot use pymatching decoder. "
+            "Please install pymatching: pip install loqs[pymatching]"
+        ) from e
+
+    if dem is None:
+        dem = circuit.detector_error_model(decompose_errors=True)
+    if not any(inst.type == "error" for inst in dem.flattened()):
+        raise ValueError(
+            "The detector error model has no error mechanisms, so the "
+            "decoder would never correct anything. Pass `dem=` (decoder) "
+            "or `dem_circuit=` (memory code) from a noisy copy of the "
+            "circuit."
+        )
+    if dem.num_detectors != circuit.num_detectors:
+        raise ValueError(
+            f"The DEM has {dem.num_detectors} detectors but the circuit "
+            f"has {circuit.num_detectors}"
+        )
+    dem_str = str(dem)
+    _matching(dem_str)  # fail early
+    return dem_str
+
+
 def build_stim_decoder_instruction(
     circuit: STIMPhysicalCircuit | stim.Circuit,
     dem: stim.DetectorErrorModel | None = None,
@@ -462,32 +496,10 @@ def build_stim_decoder_instruction(
         If the DEM has no error mechanisms, or its detector count differs
         from the circuit's.
     """
-    try:
-        import pymatching  # noqa: F401
-    except ImportError as e:
-        raise ImportError(
-            "PyMatching is not installed, cannot use pymatching decoder. "
-            "Please install pymatching: pip install loqs[pymatching]"
-        ) from e
-
     if not isinstance(circuit, STIMPhysicalCircuit):
         circuit = STIMPhysicalCircuit(circuit, suppress_tick_warning=True)
     text = str(circuit.circuit)
-    if dem is None:
-        dem = circuit.circuit.detector_error_model(decompose_errors=True)
-    if not any(inst.type == "error" for inst in dem.flattened()):
-        raise ValueError(
-            "The detector error model has no error mechanisms, so the "
-            "decoder would never correct anything. Pass `dem=` from a "
-            "noisy copy of the circuit."
-        )
-    if dem.num_detectors != circuit.circuit.num_detectors:
-        raise ValueError(
-            f"The DEM has {dem.num_detectors} detectors but the circuit "
-            f"has {circuit.circuit.num_detectors}"
-        )
-    dem_str = str(dem)
-    _matching(dem_str)  # fail early
+    dem_str = _decoder_dem(circuit.circuit, dem)
 
     return Instruction(
         _stim_decoder_apply_fn,
@@ -500,3 +512,224 @@ def build_stim_decoder_instruction(
         name=name,
         type="STIM DEM decoder",
     )
+
+
+def _split_memory(
+    circuit: stim.Circuit,
+) -> tuple[stim.Circuit, stim.Circuit, stim.Circuit]:
+    """Split a memory circuit at its last top-level `REPEAT` block.
+
+    Returns the operations before the block, the block's body and the
+    operations after it.
+    """
+    blocks = [
+        i
+        for i, op in enumerate(circuit)
+        if isinstance(op, stim.CircuitRepeatBlock)
+    ]
+    if not blocks:
+        raise ValueError(
+            "The circuit has no top-level REPEAT block to split rounds at "
+            "(stim.Circuit.generated needs rounds >= 3 to emit one)"
+        )
+    i = blocks[-1]
+    block = circuit[i]
+    assert isinstance(block, stim.CircuitRepeatBlock)
+    return circuit[:i], block.body_copy(), circuit[i + 1 :]
+
+
+@functools.lru_cache(maxsize=32)
+def _memory_counts(circuit_str: str) -> tuple[int, int]:
+    """Measurements outside the repeat block, and in one body."""
+    prefix, body, suffix = _split_memory(stim.Circuit(circuit_str))
+    return prefix.num_measurements + suffix.num_measurements, (
+        body.num_measurements
+    )
+
+
+@functools.lru_cache(maxsize=32)
+def _memory_at(
+    circuit_str: str, dem_circuit_str: str, rounds: int
+) -> tuple[str, str]:
+    """The circuit text and DEM text with the body run `rounds` times."""
+    texts = []
+    for text in (circuit_str, dem_circuit_str):
+        prefix, body, suffix = _split_memory(stim.Circuit(text))
+        texts.append(prefix + body * rounds + suffix)
+    dem = texts[1].detector_error_model(decompose_errors=True)
+    return str(texts[0]), str(dem)
+
+
+def _memory_rounds(total: int, circuit_str: str) -> int:
+    outside, per_round = _memory_counts(circuit_str)
+    return max(0, (total - outside) // per_round)
+
+
+def _stim_memory_decoder_apply_fn(
+    circuit_str: str,
+    dem_circuit_str: str,
+    qubit_labels: list,
+    measurement_outcomes: Any,
+) -> Frame:
+    """Decode one shot at the round count its outcomes imply."""
+    shot = (
+        [measurement_outcomes]
+        if isinstance(measurement_outcomes, Mapping)
+        else measurement_outcomes
+    )
+    total = sum(
+        np.size(vals) for frame in shot for vals in (frame or {}).values()
+    )
+    text, dem = _memory_at(
+        circuit_str, dem_circuit_str, _memory_rounds(total, circuit_str)
+    )
+    return _stim_decoder_apply_fn(
+        text, qubit_labels, dem, measurement_outcomes
+    )
+
+
+def _stim_memory_decoder_batch(
+    measurements: NDArray,
+    record_labels: Sequence,
+    circuit_str: str,
+    dem_circuit_str: str,
+    qubit_labels: Sequence,
+) -> dict | None:
+    """Decode many shots as `_stim_memory_decoder_apply_fn` does."""
+    text, dem = _memory_at(
+        circuit_str,
+        dem_circuit_str,
+        _memory_rounds(measurements.shape[1], circuit_str),
+    )
+    return _stim_decoder_batch(
+        measurements, record_labels, text, qubit_labels, dem
+    )
+
+
+def _memory_map_qubits_fn(
+    qubit_mapping: Mapping[str | int, str | int],
+    qubit_labels: list,
+    **kwargs,
+) -> dict:
+    new_kwargs = kwargs.copy()
+    new_kwargs["qubit_labels"] = [
+        qubit_mapping.get(lbl, lbl) for lbl in qubit_labels
+    ]
+    return new_kwargs
+
+
+def build_stim_memory_code(
+    circuit: STIMPhysicalCircuit | stim.Circuit,
+    dem_circuit: STIMPhysicalCircuit | stim.Circuit | None = None,
+    name: str = "STIM memory code",
+) -> QECCode:
+    """Turn a STIM memory circuit into a [](api:QECCode).
+
+    The circuit is split at its last top-level `REPEAT` block: the
+    operations before it are `Prep`, the block's body is
+    `Syndrome Extraction` and the operations after it are `Final Measure`.
+    `Decoder` decodes the whole run with PyMatching and adds the frame
+    keys of [](api:build_stim_decoder_instruction). The program picks the
+    round count by how many times it runs `Syndrome Extraction`, and the
+    decoder works out that count from the outcomes it reads, so it needs no
+    count of its own. It rebuilds the circuit and its DEM at that count.
+    The code's patch qubits are the circuit's compacted qubit labels, and
+    the data qubits are those measured only after the block. The program
+    runs batched on [](api:StimEngine), decoder included.
+
+    The decoder reads every outcome in the history, so the program must
+    measure only this code's qubits, in one memory experiment. Circuits
+    whose structure repeats with a period (`color_code:memory_xyz`, period
+    3) only take round counts that keep the period's phase; other counts
+    raise at decode.
+
+    Parameters
+    ----------
+    circuit:
+        The memory circuit. A `stim.Circuit` is wrapped in a
+        [](api:STIMPhysicalCircuit), which compacts its qubit indices.
+
+    dem_circuit:
+        A noisy copy of the circuit to take the DEM from. Defaults to the
+        circuit, which only has error mechanisms when it carries noise
+        itself. Pass one when the noise comes from a LoQS model. It must
+        equal `circuit` without noise, part by part, apart from repeat
+        counts.
+
+    name:
+        The code's name; each instruction is named after it.
+
+    Raises
+    ------
+    ValueError
+        If the circuit has no top-level `REPEAT` block (for
+        `stim.Circuit.generated`, `rounds >= 3` emits one) or its body
+        measures nothing, if `dem_circuit` differs from `circuit` beyond
+        noise and repeat counts, or if the DEM has no error mechanisms.
+    """
+    if not isinstance(circuit, STIMPhysicalCircuit):
+        circuit = STIMPhysicalCircuit(circuit, suppress_tick_warning=True)
+    labels = list(circuit.qubit_labels)
+    compact = circuit.circuit
+    parts = _split_memory(compact)
+    if not parts[1].num_measurements:
+        raise ValueError("The circuit's REPEAT body has no measurements")
+
+    if dem_circuit is None:
+        dem_compact = compact
+    else:
+        if not isinstance(dem_circuit, STIMPhysicalCircuit):
+            dem_circuit = STIMPhysicalCircuit(
+                dem_circuit, suppress_tick_warning=True
+            )
+        dem_compact = dem_circuit.circuit
+        dem_parts = _split_memory(dem_compact)
+        if any(
+            str(a.without_noise()) != str(b.without_noise())
+            for a, b in zip(parts, dem_parts)
+        ):
+            raise ValueError(
+                "`dem_circuit` doesn't match `circuit` once noise is "
+                "removed (its repeat counts may differ)"
+            )
+    # Decoder checks at build, on the DEM at the input's own round count
+    _decoder_dem(dem_compact, None)
+
+    instructions = {}
+    for key, part in zip(
+        ("Prep", "Syndrome Extraction", "Final Measure"), parts
+    ):
+        instructions[key] = build_physical_circuit_instruction(
+            STIMPhysicalCircuit(
+                part, qubit_labels=labels, suppress_tick_warning=True
+            ),
+            name=f"{name} {key}",
+        )
+    instructions["Decoder"] = Instruction(
+        _stim_memory_decoder_apply_fn,
+        data={
+            "circuit_str": str(compact),
+            "dem_circuit_str": str(dem_compact),
+            "qubit_labels": labels,
+        },
+        map_qubits_fn=_memory_map_qubits_fn,
+        param_priorities={"measurement_outcomes": ["history[all]"]},
+        name=f"{name} Decoder",
+        type="STIM memory decoder",
+    )
+
+    def measured(part: stim.Circuit) -> list[int]:
+        return [
+            t.value
+            for op in part.flattened()
+            if op.name in STIMQuantumState._recorded_measurements
+            for t in op.targets_copy()
+        ]
+
+    in_body = set(measured(parts[1]))
+    data = list(
+        dict.fromkeys(
+            labels[q] for q in measured(parts[2]) if q not in in_body
+        )
+    )
+    return QECCode(instructions, labels, data, name=name)

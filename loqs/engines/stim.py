@@ -59,9 +59,13 @@ from loqs.tools.stimtools import (
     _m2d_converter,
     _shot_record,
     _stim_decoder_batch,
+    _stim_memory_decoder_batch,
 )
 
-_BATCH_FNS = {"STIM DEM decoder": _stim_decoder_batch}
+_BATCH_FNS = {
+    "STIM DEM decoder": _stim_decoder_batch,
+    "STIM memory decoder": _stim_memory_decoder_batch,
+}
 """Batch functions by instruction type: each takes the record bits written
 so far, their qubit labels and the step's other kwargs, and returns the
 step's frame keys as arrays with one row per shot, or `None` to decline."""
