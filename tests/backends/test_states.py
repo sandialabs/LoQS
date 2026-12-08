@@ -277,7 +277,11 @@ def test_apply_instruments(adapter):
     # Without outcomes, nothing is recorded
     proj_no = ZBasisProjectionInstrumentRep(None, False, q)
     pre_no = ZBasisPrePostInstrumentRep(0, False, h, idle, q)
-    for reps in ([h, proj_no] * 10, [pre_no] * 10):
+    # (the STIM state has no form for a projection that does neither)
+    batches = [[pre_no] * 10]
+    if not isinstance(adapter, _StimAdapter):
+        batches.append([h, proj_no] * 10)
+    for reps in batches:
         state = adapter.make(1, q, seed=SEED)
         assert len(state.apply_reps_inplace(reps)) == 0
 

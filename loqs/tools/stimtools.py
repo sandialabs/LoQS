@@ -28,7 +28,10 @@ import numpy as np
 from numpy.typing import NDArray
 import stim
 
-from loqs.backends.circuit.stimcircuit import STIMPhysicalCircuit
+from loqs.backends.circuit.stimcircuit import (
+    STIMPhysicalCircuit,
+    _joint_measurement_refusal,
+)
 from loqs.backends.model.dictmodel import DictNoiseModel
 from loqs.backends.reps import (
     GateRep,
@@ -185,6 +188,8 @@ def build_stim_model(
             instruments.append(name)
         elif data.is_unitary and not data.takes_pauli_targets:
             gates.append(name)
+        elif name in ("MXX", "MYY", "MZZ"):
+            raise _joint_measurement_refusal(name)
         elif data.is_unitary or data.produces_measurements or data.is_reset:
             raise NotImplementedError(
                 f"STIM instruction {name} can't be built into a model"

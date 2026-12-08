@@ -514,15 +514,15 @@ class TestBackendAgreement:
             assert applied.num_ticks == circuit.circuit.num_ticks
             assert applied.num_detectors == circuit.circuit.num_detectors
 
-    @pytest.mark.parametrize("case", ["stim-mpp", "stim-rec", "dense"])
+    @pytest.mark.parametrize("case", ["stim-mpp", "dense", "dense-negated"])
     def test_mpp_and_feed_forward_refused(self, case):
         from loqs.backends import STIMPhysicalCircuit, propagate_state
         from loqs.tools.stimtools import build_stim_model
 
         text = {
             "stim-mpp": "H 0 1\nMPP X0*X1\nTICK",
-            "stim-rec": "X 0\nM 0\nCX rec[-1] 1\nTICK",
             "dense": "H 0 1\nMPP X0*X1\nTICK",
+            "dense-negated": "X 0\nM !0\nTICK",
         }[case]
         labels = [0, 1]
         circuit = STIMPhysicalCircuit(text, labels)
@@ -531,7 +531,7 @@ class TestBackendAgreement:
             for line in text.split("\n")
             if "MPP" not in line and "rec[" not in line
         )
-        dense = case == "dense"
+        dense = case != "stim-mpp"
         model = build_stim_model(
             stim.Circuit(plain),
             **({"gaterep": UnitaryGateRep} if dense else {}),
@@ -541,3 +541,34 @@ class TestBackendAgreement:
         )
         with pytest.raises(NotImplementedError):
             propagate_state(circuit, model, state)
+
+    @pytest.mark.parametrize("inplace", [True, False])
+    def test_per_shot_feed_forward(self, inplace):
+        from loqs.backends import STIMPhysicalCircuit
+        from loqs.tools.stimtools import build_stim_model
+
+        labels = [0, 1, 2]
+        stack = [
+            {"instruction": "Init State", "state": 3, "qubit_labels": labels}
+        ]
+        for text in ("X 0\nM 0\nMR 2\n", "CX rec[-2] 1\nM 1\n"):
+            circuit = STIMPhysicalCircuit(
+                text, qubit_labels=labels, suppress_tick_warning=True
+            )
+            stack.append(
+                InstructionLabel(
+                    builders.build_physical_circuit_instruction(
+                        circuit, inplace=inplace
+                    )
+                )
+            )
+        program = QuantumProgram(
+            stack,
+            default_noise_model=build_stim_model(
+                stim.Circuit("X 0\nM 0\nMR 0\n")
+            ),
+            state_type=STIMState,
+        )
+        results = program.run(num_shots=3)
+        outs = list(results.collect_shot_data("measurement_outcomes", -1))
+        assert [mo[1] for mo in outs] == [[1]] * 3

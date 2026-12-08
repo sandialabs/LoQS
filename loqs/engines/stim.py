@@ -173,14 +173,12 @@ def _stim_text(compiled: CompiledProgram) -> str:
 
 
 class _TracingSTIMState(STIMQuantumState):
-    """A STIM state that records the internal-index text it runs.
+    """A STIM state that also runs `MPP` and keeps segments for the trace.
 
-    The base state records global-label text when STIM can parse it, which
-    can't be run against the qubit register by index. Unlike the base, it
-    runs `MPP` and `rec`-controlled gates, whose bits it traces.
+    Besides the applied circuit, it keeps the text it runs as segments:
+    circuits and the choices a probabilistic gate made.
     """
 
-    _feed_forward: ClassVar[bool] = True
     _unrecorded_measurements: ClassVar[frozenset[str]] = (
         STIMQuantumState._unrecorded_measurements - {"MPP"}
     )
@@ -202,8 +200,8 @@ class _TracingSTIMState(STIMQuantumState):
             )
         super().__init__(state, qubit_labels, seed)
 
-    def _record_applied(self, global_lines, internal_circuit) -> None:
-        self.latest_applied_circuit += internal_circuit
+    def _record_applied(self, internal_circuit) -> None:
+        super()._record_applied(internal_circuit)
         if not self._drawing:
             self._add_segment(internal_circuit)
 
@@ -317,9 +315,10 @@ class StimEngine(Serializable):
         - a physical circuit with record bits that its outcomes don't
           report.
 
-        `MPP` and `rec`-controlled Paulis (`CX rec[-1] 0`) run on the
-        batched path only. Their `MPP` bits appear in `measurements` at
-        stim's record positions, never in `measurement_outcomes`, and the
+        `MPP` runs on the batched path only. Its bits appear in
+        `measurements` at stim's record positions, never in
+        `measurement_outcomes`. `rec`-controlled Paulis (`CX rec[-1] 0`)
+        run on the batched path and under `QuantumProgram.run`; the
         per-shot fast path refuses both.
 
         A traced shot that stops at `max_frame_limit` with instructions
@@ -1168,7 +1167,8 @@ class StimEngine(Serializable):
 
         A circuit may hold `MPP` and `rec`-controlled Paulis on this
         batched path: the `MPP` bits are in `measurements` at stim's
-        record positions and absent from `measurement_outcomes`. The
+        record positions and absent from `measurement_outcomes`.
+        `QuantumProgram.run` runs the `rec` gates too, but not `MPP`. The
         per-shot fast path refuses both with `NotImplementedError`.
 
         `outputs` takes the collectors LoQS's runners take
@@ -1486,7 +1486,8 @@ class StimEngine(Serializable):
         return NotImplementedError(
             f"StimEngine can't run instruction {name!r} on its per-shot "
             "fast path: it has MPP or a gate controlled by a measurement "
-            "record bit, which only the batched path runs"
+            "record bit; the batched path runs both, and "
+            "QuantumProgram.run runs the gate"
         )
 
     def _fast_circuit(

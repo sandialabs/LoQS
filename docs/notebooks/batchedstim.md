@@ -428,9 +428,10 @@ print(f"first parity bit set in {record[:, 0].mean():.4f} of shots")
 print(f"second parity bit set in {record[:, 1].mean():.4f} of shots")
 ```
 
-Everything else refuses both instructions with `NotImplementedError`, and
-refuses at once. `QuantumProgram.run` on the `STIMQuantumState` can't record
-the outcome of an `MPP`:
+The `rec`-controlled gate also runs per shot under `QuantumProgram.run` on the
+`STIMQuantumState`, which reads the bits the state itself recorded. `MPP` stays
+batched-only: `QuantumProgram.run` on the `STIMQuantumState` can't record the
+outcome of an `MPP`, and refuses it with `NotImplementedError` at once:
 
 ```{code-cell} ipython3
 :tags: [raises-exception]
@@ -438,7 +439,7 @@ the outcome of an `MPP`:
 parity_program.run(1, verbose=False)
 ```
 
-The dense states and the engine's per-shot fast path refuse the same
+The dense states and the engine's per-shot fast path refuse both
 instructions. A decoder from `build_stim_decoder_instruction` can't run on a
 circuit with `MPP` yet (the engine refuses it), and `stim_record_from_outcomes`
 refuses one, so a program that both postselects with `MPP` and decodes isn't
@@ -447,12 +448,12 @@ available.
 ## What it refuses
 
 A program that neither path can reproduce raises an error and never returns
-arrays. The `MPP` and `rec`-controlled instructions above are refused outside
-the batched path in the same way. When the traced shot meets the problem, the
-error comes before any shot runs; otherwise it comes when a shot first meets
-it. The main cases are a state other than `STIMQuantumState`, a classical
-instruction that reads the quantum state, a state rebuilt after the first
-circuit, and a physical circuit not built by
+arrays. `MPP` is refused outside the batched path in the same way, and so is a
+`rec`-controlled gate on the dense states and the fast path. When the traced
+shot meets the problem, the error comes before any shot runs; otherwise it
+comes when a shot first meets it. The main cases are a state other than
+`STIMQuantumState`, a classical instruction that reads the quantum state, a
+state rebuilt after the first circuit, and a physical circuit not built by
 `build_physical_circuit_instruction`.
 [StimEngine.compile](api:StimEngine.compile) lists them all.
 

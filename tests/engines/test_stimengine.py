@@ -277,16 +277,17 @@ class TestRefusals:
 
     @staticmethod
     def _unreported():
+        # `M` is filed as a gate rep: it writes a record bit with no outcome
         model = DictNoiseModel(
-            {"X": StimCircuitGateRep("X 0", ())},
             {
-                "R": ZBasisProjectionInstrumentRep(0, False, (0,)),
-                "M": StimCircuitInstrumentRep("M 0", ()),
+                "X": StimCircuitGateRep("X 0", ()),
+                "M": StimCircuitGateRep("M 0", ()),
             },
+            {},
             gatereps=[StimCircuitGateRep],
             instreps=[ZBasisProjectionInstrumentRep, StimCircuitInstrumentRep],
         )
-        program = simple_program("R 0\nTICK\nX 0\nTICK\nM 0\n", [0])
+        program = simple_program("X 0\nTICK\nM 0\n", [0])
         return QuantumProgram.from_quantum_program(
             program, default_noise_model=model
         )
