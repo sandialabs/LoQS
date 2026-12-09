@@ -56,7 +56,7 @@ from loqs.core.instructions import Instruction, InstructionLabel
 from loqs.core.instructions.builders import build_physical_circuit_instruction
 from loqs.engines import StimEngine
 from loqs.internal import Serializable
-from loqs.tools.stimtools import build_stim_decoder_instruction, build_stim_model
+from loqs.tools.stimtools import build_stim_memory_code, build_stim_model
 
 
 def rate_and_error(x):
@@ -87,64 +87,37 @@ noisy = stim.Circuit.generated(
 print(f"{ideal.num_qubits} qubits, {ideal.num_detectors} detectors")
 ```
 
-The program is ordinary LoQS: circuit instructions followed by a classical
-decoder instruction, so the same program also runs one shot at a time. For now
-we split the circuit by hand at its `REPEAT` block, into a prep circuit (the
-operations before it), one round and a readout circuit (the operations after
-it). Each is a `STIMPhysicalCircuit` wrapped by
-[build_physical_circuit_instruction](api:build_physical_circuit_instruction).
+[build_stim_memory_code](api:build_stim_memory_code) converts the circuit into
+a [QECCode](api:QECCode) with `Prep`, `Syndrome Extraction` and `Final Measure`
+circuit instructions, split at the circuit's `REPEAT` block, and a `Decoder`
+instruction that decodes with the noisy twin's detector error model. The model
+is built from the ideal circuit and the noise arguments, and the program runs
+on a `STIMQuantumState`. The program is ordinary LoQS: a patch stack of those
+instructions, so the same program also runs one shot at a time. The short
+course's [Coming from STIM](shortcourse-comingfromstim.md) page walks through
+the conversion.
 
 ```{code-cell} ipython3
-prep, readout = stim.Circuit(), stim.Circuit()
-round_body, repeat_count = None, 0
-for op in ideal:
-    if isinstance(op, stim.CircuitRepeatBlock):
-        round_body, repeat_count = op.body_copy(), op.repeat_count
-    elif round_body is None:
-        prep.append(op)
-    else:
-        readout.append(op)
+code = build_stim_memory_code(ideal, dem_circuit=noisy)
+labels = code.template_qubits
 
-labels = list(range(ideal.num_qubits))
-
-
-def circuit_instruction(circuit, name):
-    physical = STIMPhysicalCircuit(
-        circuit, qubit_labels=labels, suppress_tick_warning=True
-    )
-    return build_physical_circuit_instruction(physical, name=name)
-
-
-prep_inst = circuit_instruction(prep, "Prep")
-round_inst = circuit_instruction(round_body, "Round")
-readout_inst = circuit_instruction(readout, "Readout")
-print(f"{len(prep)} prep ops, a round repeated {repeat_count} times, "
-      f"{len(readout)} readout ops")
-```
-
-The decoder instruction is built from the whole flattened ideal circuit, and
-decodes with the noisy twin's detector error model. The model is built from the
-ideal circuit and the noise arguments, and the program runs on a
-`STIMQuantumState`.
-
-```{code-cell} ipython3
-decoder_inst = build_stim_decoder_instruction(
-    STIMPhysicalCircuit(
-        ideal.flattened(), qubit_labels=labels, suppress_tick_warning=True
-    ),
-    dem=noisy.detector_error_model(decompose_errors=True),
-)
-
-stack = (
-    [{"instruction": "Init State", "state": len(labels), "qubit_labels": labels},
-     InstructionLabel(prep_inst)]
-    + [InstructionLabel(round_inst)] * repeat_count
-    + [InstructionLabel(readout_inst), InstructionLabel(decoder_inst)]
-)
+stack = [
+    {"instruction": "Init State", "state": len(labels), "qubit_labels": labels},
+    {
+        "instruction": "Init Patch Surface",
+        "new_patch_label": "L0",
+        "qubits": labels,
+    },
+    ("Prep", "L0"),
+    *[("Syndrome Extraction", "L0")] * 4,
+    ("Final Measure", "L0"),
+    ("Decoder", "L0"),
+]
 program = QuantumProgram(
     stack,
     default_noise_model=build_stim_model(ideal, **noise),
     state_type=STIMQuantumState,
+    patch_types={"Surface": code},
     default_base_seed=1,
 )
 ```

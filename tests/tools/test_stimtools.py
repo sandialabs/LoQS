@@ -329,7 +329,14 @@ NOISE = dict(
 )
 
 
-def _memory_program(code, model, rounds, injections=None, **kwargs):
+def _memory_program(
+    code,
+    model,
+    rounds,
+    injections=None,
+    state_type=STIMQuantumState,
+    **kwargs,
+):
     qubits = [f"Q{q}" for q in code.template_qubits]
     first = ("Syndrome Extraction", "L0")
     if injections:
@@ -358,7 +365,7 @@ def _memory_program(code, model, rounds, injections=None, **kwargs):
     return QuantumProgram(
         stack,
         default_noise_model=model,
-        state_type=STIMQuantumState,
+        state_type=state_type,
         patch_types={"M": code},
         **kwargs,
     )
@@ -378,16 +385,18 @@ MEMORY_TASKS = [
 class TestMemoryCode:
 
     @pytest.mark.parametrize(
-        "task, pauli, qubit, format",
-        [(t, p, q, None) for t, p, q in MEMORY_TASKS]
+        "task, pauli, qubit, format, key",
+        [(t, p, q, None, "stim") for t, p, q in MEMORY_TASKS]
         + [
-            ("repetition_code:memory", "X", 4, "json"),
-            ("repetition_code:memory", "X", 4, "hdf5"),
+            ("repetition_code:memory", "X", 4, "json", "stim"),
+            ("repetition_code:memory", "X", 4, "hdf5", "stim"),
+            ("repetition_code:memory", "X", 4, None, "statevector"),
         ],
-        ids=[t for t, _, _ in MEMORY_TASKS] + ["rep-json", "rep-hdf5"],
+        ids=[t for t, _, _ in MEMORY_TASKS]
+        + ["rep-json", "rep-hdf5", "rep-dense"],
     )
     def test_decodes_injected_error(
-        self, task, pauli, qubit, format, make_temp_path
+        self, task, pauli, qubit, format, key, make_temp_path
     ):
         ideal = stim.Circuit.generated(task, distance=3, rounds=4)
         noisy = stim.Circuit.generated(task, distance=3, rounds=4, **NOISE)
@@ -401,9 +410,10 @@ class TestMemoryCode:
         ].repeat_count
         program = _memory_program(
             code,
-            build_stim_model(ideal),
+            build_stim_model(ideal, **GATEREPS[key]),
             n + 3,
             injections=[(0, pauli, qubit)],
+            state_type=STATES[key],
         )
         if format is not None:
             with make_temp_path(suffix=f".{format}") as path:

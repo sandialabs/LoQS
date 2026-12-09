@@ -1,4 +1,4 @@
 jupyter
 notebook
 ipykernel
--e .[pygsti,docs]
+-e .[pygsti,docs,pymatching]

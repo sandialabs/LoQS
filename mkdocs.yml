@@ -10,6 +10,7 @@ nav:
       - First Steps with LoQS: notebooks/shortcourse-firststeps.md
       - Adding (Global) Model Noise: notebooks/shortcourse-generalnoise.md
       - Instruction-specific Noise & Error Injection: notebooks/shortcourse-targetednoise.md
+      - Coming from STIM: notebooks/shortcourse-comingfromstim.md
   - Tutorials:
       - Build Instruction: notebooks/buildinstruction.md
       - Build QECCode: notebooks/buildqeccode.md
