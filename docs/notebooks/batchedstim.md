@@ -56,7 +56,7 @@ from loqs.core.instructions import Instruction, InstructionLabel
 from loqs.core.instructions.builders import build_physical_circuit_instruction
 from loqs.engines import StimEngine
 from loqs.internal import Serializable
-from loqs.tools.stimtools import build_stim_decoder_instruction, build_stim_model
+from loqs.tools.stimtools import build_stim_memory_code, build_stim_model
 
 
 def rate_and_error(x):
@@ -87,64 +87,37 @@ noisy = stim.Circuit.generated(
 print(f"{ideal.num_qubits} qubits, {ideal.num_detectors} detectors")
 ```
 
-The program is ordinary LoQS: circuit instructions followed by a classical
-decoder instruction, so the same program also runs one shot at a time. For now
-we split the circuit by hand at its `REPEAT` block, into a prep circuit (the
-operations before it), one round and a readout circuit (the operations after
-it). Each is a `STIMPhysicalCircuit` wrapped by
-[build_physical_circuit_instruction](api:build_physical_circuit_instruction).
+[build_stim_memory_code](api:build_stim_memory_code) converts the circuit into
+a [QECCode](api:QECCode) with `Prep`, `Syndrome Extraction` and `Final Measure`
+circuit instructions, split at the circuit's `REPEAT` block, and a `Decoder`
+instruction that decodes with the noisy twin's detector error model. The model
+is built from the ideal circuit and the noise arguments, and the program runs
+on a `STIMQuantumState`. The program is ordinary LoQS: a patch stack of those
+instructions, so the same program also runs one shot at a time. The short
+course's [Coming from STIM](shortcourse-comingfromstim.md) page walks through
+the conversion.
 
 ```{code-cell} ipython3
-prep, readout = stim.Circuit(), stim.Circuit()
-round_body, repeat_count = None, 0
-for op in ideal:
-    if isinstance(op, stim.CircuitRepeatBlock):
-        round_body, repeat_count = op.body_copy(), op.repeat_count
-    elif round_body is None:
-        prep.append(op)
-    else:
-        readout.append(op)
+code = build_stim_memory_code(ideal, dem_circuit=noisy)
+labels = code.template_qubits
 
-labels = list(range(ideal.num_qubits))
-
-
-def circuit_instruction(circuit, name):
-    physical = STIMPhysicalCircuit(
-        circuit, qubit_labels=labels, suppress_tick_warning=True
-    )
-    return build_physical_circuit_instruction(physical, name=name)
-
-
-prep_inst = circuit_instruction(prep, "Prep")
-round_inst = circuit_instruction(round_body, "Round")
-readout_inst = circuit_instruction(readout, "Readout")
-print(f"{len(prep)} prep ops, a round repeated {repeat_count} times, "
-      f"{len(readout)} readout ops")
-```
-
-The decoder instruction is built from the whole flattened ideal circuit, and
-decodes with the noisy twin's detector error model. The model is built from the
-ideal circuit and the noise arguments, and the program runs on a
-`STIMQuantumState`.
-
-```{code-cell} ipython3
-decoder_inst = build_stim_decoder_instruction(
-    STIMPhysicalCircuit(
-        ideal.flattened(), qubit_labels=labels, suppress_tick_warning=True
-    ),
-    dem=noisy.detector_error_model(decompose_errors=True),
-)
-
-stack = (
-    [{"instruction": "Init State", "state": len(labels), "qubit_labels": labels},
-     InstructionLabel(prep_inst)]
-    + [InstructionLabel(round_inst)] * repeat_count
-    + [InstructionLabel(readout_inst), InstructionLabel(decoder_inst)]
-)
+stack = [
+    {"instruction": "Init State", "state": len(labels), "qubit_labels": labels},
+    {
+        "instruction": "Init Patch Surface",
+        "new_patch_label": "L0",
+        "qubits": labels,
+    },
+    ("Prep", "L0"),
+    *[("Syndrome Extraction", "L0")] * 4,
+    ("Final Measure", "L0"),
+    ("Decoder", "L0"),
+]
 program = QuantumProgram(
     stack,
     default_noise_model=build_stim_model(ideal, **noise),
     state_type=STIMQuantumState,
+    patch_types={"Surface": code},
     default_base_seed=1,
 )
 ```
@@ -402,8 +375,9 @@ none, so the circuit's noise is all there is. The model supplies no noise for
 noise lines and an `MPP`'s own argument.
 
 `measurements` is stim's whole record, four bits here: the two parities, then
-the final `M 0 1`. The `MPP` bits have no qubit label, so they aren't in
-`measurement_outcomes`, which holds only labelled measurements.
+the final `M 0 1`. The `MPP` bits have no qubit label, so
+`measurement_outcomes` files them under the label `None`, in record order,
+beside the labelled measurements.
 `results["kept"]` is true for the shots in which no detector fired. The
 counts are its sum and the shots left over, so postselecting is indexing by it.
 
@@ -428,9 +402,10 @@ print(f"first parity bit set in {record[:, 0].mean():.4f} of shots")
 print(f"second parity bit set in {record[:, 1].mean():.4f} of shots")
 ```
 
-Everything else refuses both instructions with `NotImplementedError`, and
-refuses at once. `QuantumProgram.run` on the `STIMQuantumState` can't record
-the outcome of an `MPP`:
+The `rec`-controlled gate also runs per shot under `QuantumProgram.run` on the
+`STIMQuantumState`, which reads the bits the state itself recorded. `MPP` stays
+batched-only: `QuantumProgram.run` on the `STIMQuantumState` can't record the
+outcome of an `MPP`, and refuses it with `NotImplementedError` at once:
 
 ```{code-cell} ipython3
 :tags: [raises-exception]
@@ -438,21 +413,22 @@ the outcome of an `MPP`:
 parity_program.run(1, verbose=False)
 ```
 
-The dense states and the engine's per-shot fast path refuse the same
-instructions. A decoder from `build_stim_decoder_instruction` can't run on a
-circuit with `MPP` yet (the engine refuses it), and `stim_record_from_outcomes`
-refuses one, so a program that both postselects with `MPP` and decodes isn't
-available.
+The dense states and the engine's per-shot fast path refuse both
+instructions. A decoder from `build_stim_decoder_instruction` does run on a
+circuit with `MPP` here, reading the `None`-labelled bits, and
+[Stimflow Chunks in LoQS](stimflow.md) shows one decoding `MPP` rounds.
+`stim_record_from_outcomes` still refuses a circuit with `MPP`, since it reads
+full histories, which no `MPP` circuit produces.
 
 ## What it refuses
 
 A program that neither path can reproduce raises an error and never returns
-arrays. The `MPP` and `rec`-controlled instructions above are refused outside
-the batched path in the same way. When the traced shot meets the problem, the
-error comes before any shot runs; otherwise it comes when a shot first meets
-it. The main cases are a state other than `STIMQuantumState`, a classical
-instruction that reads the quantum state, a state rebuilt after the first
-circuit, and a physical circuit not built by
+arrays. `MPP` is refused outside the batched path in the same way, and so is a
+`rec`-controlled gate on the dense states and the fast path. When the traced
+shot meets the problem, the error comes before any shot runs; otherwise it
+comes when a shot first meets it. The main cases are a state other than
+`STIMQuantumState`, a classical instruction that reads the quantum state, a
+state rebuilt after the first circuit, and a physical circuit not built by
 `build_physical_circuit_instruction`.
 [StimEngine.compile](api:StimEngine.compile) lists them all.
 

@@ -59,9 +59,13 @@ from loqs.tools.stimtools import (
     _m2d_converter,
     _shot_record,
     _stim_decoder_batch,
+    _stim_memory_decoder_batch,
 )
 
-_BATCH_FNS = {"STIM DEM decoder": _stim_decoder_batch}
+_BATCH_FNS = {
+    "STIM DEM decoder": _stim_decoder_batch,
+    "STIM memory decoder": _stim_memory_decoder_batch,
+}
 """Batch functions by instruction type: each takes the record bits written
 so far, their qubit labels and the step's other kwargs, and returns the
 step's frame keys as arrays with one row per shot, or `None` to decline."""
@@ -169,14 +173,12 @@ def _stim_text(compiled: CompiledProgram) -> str:
 
 
 class _TracingSTIMState(STIMQuantumState):
-    """A STIM state that records the internal-index text it runs.
+    """A STIM state that also runs `MPP` and keeps segments for the trace.
 
-    The base state records global-label text when STIM can parse it, which
-    can't be run against the qubit register by index. Unlike the base, it
-    runs `MPP` and `rec`-controlled gates, whose bits it traces.
+    Besides the applied circuit, it keeps the text it runs as segments:
+    circuits and the choices a probabilistic gate made.
     """
 
-    _feed_forward: ClassVar[bool] = True
     _unrecorded_measurements: ClassVar[frozenset[str]] = (
         STIMQuantumState._unrecorded_measurements - {"MPP"}
     )
@@ -198,8 +200,8 @@ class _TracingSTIMState(STIMQuantumState):
             )
         super().__init__(state, qubit_labels, seed)
 
-    def _record_applied(self, global_lines, internal_circuit) -> None:
-        self.latest_applied_circuit += internal_circuit
+    def _record_applied(self, internal_circuit) -> None:
+        super()._record_applied(internal_circuit)
         if not self._drawing:
             self._add_segment(internal_circuit)
 
@@ -217,7 +219,20 @@ class _TracingSTIMState(STIMQuantumState):
     def apply_reps_inplace(self, reps, reset_latest_circ: bool = True):
         if reset_latest_circ:
             self.segments = []
-        return super().apply_reps_inplace(reps, reset_latest_circ)
+        start = len(self.state.current_measurement_record())
+        outcomes = super().apply_reps_inplace(reps, reset_latest_circ)
+        if reset_latest_circ:
+            # Record bits no qubit owns (`MPP`) go under the label `None`
+            bits = self.state.current_measurement_record()[start:]
+            order = _label_order(
+                str(self.latest_applied_circuit),
+                tuple(self.qubit_labels),
+                unlabeled=True,
+            )
+            extra = [int(b) for b, lbl in zip(bits, order) if lbl is None]
+            if extra:
+                outcomes[None] = extra
+        return outcomes
 
     def _apply_gate_rep(self, rep) -> None:
         if isinstance(rep, StimCircuitGateRep) and not rep.qubit_labels:
@@ -313,9 +328,11 @@ class StimEngine(Serializable):
         - a physical circuit with record bits that its outcomes don't
           report.
 
-        `MPP` and `rec`-controlled Paulis (`CX rec[-1] 0`) run on the
-        batched path only. Their `MPP` bits appear in `measurements` at
-        stim's record positions, never in `measurement_outcomes`, and the
+        `MPP` runs on the batched path only. Its bits appear in
+        `measurements` at stim's record positions and in
+        `measurement_outcomes` under the label `None`, in record order;
+        the DEM decoders decode them. `rec`-controlled Paulis (`CX rec[-1] 0`)
+        run on the batched path and under `QuantumProgram.run`; the
         per-shot fast path refuses both.
 
         A traced shot that stops at `max_frame_limit` with instructions
@@ -780,8 +797,6 @@ class StimEngine(Serializable):
         """Group record bits by qubit label, or None when there are none."""
         outcomes: dict = {}
         for lbl, bit in zip(labels, bits):
-            if lbl is None:
-                continue
             outcomes.setdefault(lbl, []).append(int(bit))
         return MeasurementOutcomes(outcomes) if outcomes else None
 
@@ -1164,7 +1179,9 @@ class StimEngine(Serializable):
 
         A circuit may hold `MPP` and `rec`-controlled Paulis on this
         batched path: the `MPP` bits are in `measurements` at stim's
-        record positions and absent from `measurement_outcomes`. The
+        record positions and in `measurement_outcomes` under the label
+        `None`, in record order, and the DEM decoders decode them.
+        `QuantumProgram.run` runs the `rec` gates too, but not `MPP`. The
         per-shot fast path refuses both with `NotImplementedError`.
 
         `outputs` takes the collectors LoQS's runners take
@@ -1232,17 +1249,25 @@ class StimEngine(Serializable):
             plus one entry per collector. On the fast path,
             `measurements` is one record per shot and there are no
             `detectors`, `observables` or `kept`.
+
+        Raises
+        ------
+        NotImplementedError
+            If the program can't be traced (see [](api:StimEngine.compile)),
+            or its circuit has an `OBSERVABLE_INCLUDE` with a Pauli target,
+            which LoQS can't rebuild from the measurement record.
         """
         plan = self._plan(program)
         resolved = self._resolve(plan, outputs or [])
         if plan.fast:
             return self._run_fast(plan, num_shots, resolved)
         text = _stim_text(plan.compiled)
+        converter = _m2d_converter(text)  # refuses before any sampling
         sampler = stim.Circuit(text).compile_sampler(
             seed=seed_word(child_seed_sequence(plan.root, 0, BATCH_STREAM))
         )
         measurements = sampler.sample(num_shots)
-        detectors, observables = _m2d_converter(text).convert(
+        detectors, observables = converter.convert(
             measurements=measurements, separate_observables=True
         )
         arrays = {
@@ -1321,11 +1346,8 @@ class StimEngine(Serializable):
             if ("measurement_outcomes" in frame)
             else {}
         )
-        # Only the bits with a qubit label are reported in the outcomes
         try:
-            _shot_record(
-                outcomes, tuple(lbl for lbl in order if lbl is not None)
-            )
+            _shot_record(outcomes, tuple(order))
         except ValueError as e:
             raise NotImplementedError(
                 f"StimEngine can't run instruction {name!r}: its record "
@@ -1482,7 +1504,8 @@ class StimEngine(Serializable):
         return NotImplementedError(
             f"StimEngine can't run instruction {name!r} on its per-shot "
             "fast path: it has MPP or a gate controlled by a measurement "
-            "record bit, which only the batched path runs"
+            "record bit; the batched path runs both, and "
+            "QuantumProgram.run runs the gate"
         )
 
     def _fast_circuit(

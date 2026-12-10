@@ -23,11 +23,13 @@ from loqs.backends.reps.base import RepConstructionError
 from loqs.core import OutputResults, QuantumProgram
 from loqs.core.instructions import InstructionLabel
 from loqs.core.instructions.builders import build_physical_circuit_instruction
+from loqs.engines import StimEngine
 from loqs.tools.stimtools import (
     _label_order,
     _stim_decoder_apply_fn,
     _stim_decoder_batch,
     build_stim_decoder_instruction,
+    build_stim_memory_code,
     build_stim_model,
     stim_record_from_outcomes,
 )
@@ -281,20 +283,27 @@ class TestDecoderInstruction:
         )
         assert all(any(d[-1]) for d in dets)
 
-    def test_batch_matches_per_shot(self):
-        noise = dict(
-            after_clifford_depolarization=0.005,
-            after_reset_flip_probability=0.005,
-            before_measure_flip_probability=0.005,
-        )
-        task = "surface_code:rotated_memory_z"
-        ideal = stim.Circuit.generated(task, distance=3, rounds=3)
-        noisy = stim.Circuit.generated(task, distance=3, rounds=3, **noise)
+    @pytest.mark.parametrize("kind", ["surface", "mpp"])
+    def test_batch_matches_per_shot(self, kind):
+        if kind == "surface":
+            noise = dict(
+                after_clifford_depolarization=0.005,
+                after_reset_flip_probability=0.005,
+                before_measure_flip_probability=0.005,
+            )
+            task = "surface_code:rotated_memory_z"
+            ideal = stim.Circuit.generated(task, distance=3, rounds=3)
+            noisy = stim.Circuit.generated(task, distance=3, rounds=3, **noise)
+        else:
+            noisy = stim.Circuit(_mpp_memory(2))
+            ideal = noisy.without_noise()
         inst = build_stim_decoder_instruction(
             ideal, dem=noisy.detector_error_model(decompose_errors=True)
         )
         data = inst.data
-        order = _label_order(data["circuit_str"], tuple(data["qubit_labels"]))
+        order = _label_order(
+            data["circuit_str"], tuple(data["qubit_labels"]), unlabeled=True
+        )
         shots = noisy.compile_sampler(seed=5).sample(200)
 
         batch = _stim_decoder_batch(shots, order, **data)
@@ -312,9 +321,301 @@ class TestDecoderInstruction:
 
         assert _stim_decoder_batch(shots, order[::-1], **data) is None
 
+    def test_pauli_target_observable_refused(self):
+        text = (
+            "R 0\nX_ERROR(0.3) 0\nOBSERVABLE_INCLUDE(0) Z0\nM 0\n"
+            "DETECTOR rec[-1]\n"
+        )
+        circuit = stim.Circuit(text)
+        looped = stim.Circuit(f"R 0\nREPEAT 2 {{\n{text}}}\n")
+        for c in (circuit, looped):
+            with pytest.raises(NotImplementedError):
+                build_stim_decoder_instruction(c, dem=c.detector_error_model())
+
+        program = QuantumProgram(
+            [
+                {
+                    "instruction": "Init State",
+                    "state": 1,
+                    "qubit_labels": [0],
+                },
+                InstructionLabel(
+                    build_physical_circuit_instruction(
+                        STIMPhysicalCircuit(
+                            circuit, suppress_tick_warning=True
+                        )
+                    )
+                ),
+            ],
+            default_noise_model=build_stim_model(circuit),
+            state_type=STIMQuantumState,
+        )
+        with pytest.raises(NotImplementedError):
+            StimEngine().run(program, 5)
+
     def test_noiseless_circuit_without_dem_refused(self):
         ideal = stim.Circuit.generated(
             "repetition_code:memory", distance=3, rounds=2
         )
         with pytest.raises(ValueError):
             build_stim_decoder_instruction(ideal)
+
+
+NOISE = dict(
+    after_clifford_depolarization=0.01,
+    after_reset_flip_probability=0.01,
+    before_measure_flip_probability=0.01,
+)
+
+
+def _mpp_memory(repeats, p=0.01):
+    """A distance-3 repetition memory whose rounds are `MPP` parities."""
+    round_ = f"""X_ERROR({p}) 0 1 2
+MPP({p}) Z0*Z1 Z1*Z2
+"""
+    return (
+        f"R 0 1 2\n{round_}DETECTOR rec[-2]\nDETECTOR rec[-1]\n"
+        f"REPEAT {repeats} {{\n{round_}"
+        "DETECTOR rec[-2] rec[-4]\nDETECTOR rec[-1] rec[-3]\n}\n"
+        f"{round_}DETECTOR rec[-2] rec[-4]\nDETECTOR rec[-1] rec[-3]\n"
+        f"X_ERROR({p}) 0 1 2\nM({p}) 0 1 2\n"
+        "DETECTOR rec[-3] rec[-2] rec[-5]\nDETECTOR rec[-2] rec[-1] rec[-4]\n"
+        "OBSERVABLE_INCLUDE(0) rec[-1]\n"
+    )
+
+
+def _memory_program(
+    code,
+    model,
+    rounds,
+    injections=None,
+    state_type=STIMQuantumState,
+    **kwargs,
+):
+    qubits = [f"Q{q}" for q in code.template_qubits]
+    first = ("Syndrome Extraction", "L0")
+    if injections:
+        first = InstructionLabel(
+            "Syndrome Extraction",
+            patch_label="L0",
+            error_injections=injections,
+        )
+    stack = [
+        {
+            "instruction": "Init State",
+            "state": len(qubits),
+            "qubit_labels": qubits,
+        },
+        {
+            "instruction": "Init Patch M",
+            "new_patch_label": "L0",
+            "qubits": qubits,
+        },
+        ("Prep", "L0"),
+        first,
+        *[("Syndrome Extraction", "L0")] * (rounds - 1),
+        ("Final Measure", "L0"),
+        ("Decoder", "L0"),
+    ]
+    return QuantumProgram(
+        stack,
+        default_noise_model=model,
+        state_type=state_type,
+        patch_types={"M": code},
+        **kwargs,
+    )
+
+
+# Task, injected Pauli and compact qubit
+MEMORY_TASKS = [
+    ("repetition_code:memory", "X", 4),
+    ("surface_code:rotated_memory_x", "Z", 0),
+    ("surface_code:rotated_memory_z", "X", 0),
+    ("surface_code:unrotated_memory_x", "Z", 0),
+    ("surface_code:unrotated_memory_z", "X", 0),
+    ("color_code:memory_xyz", "X", 0),
+]
+
+
+class TestMemoryCode:
+
+    @pytest.mark.parametrize(
+        "task, pauli, qubit, format, key",
+        [(t, p, q, None, "stim") for t, p, q in MEMORY_TASKS]
+        + [
+            ("repetition_code:memory", "X", 4, "json", "stim"),
+            ("repetition_code:memory", "X", 4, "hdf5", "stim"),
+            ("repetition_code:memory", "X", 4, None, "statevector"),
+        ],
+        ids=[t for t, _, _ in MEMORY_TASKS]
+        + ["rep-json", "rep-hdf5", "rep-dense"],
+    )
+    def test_decodes_injected_error(
+        self, task, pauli, qubit, format, key, make_temp_path
+    ):
+        ideal = stim.Circuit.generated(task, distance=3, rounds=4)
+        noisy = stim.Circuit.generated(task, distance=3, rounds=4, **NOISE)
+        code = build_stim_memory_code(ideal, dem_circuit=noisy)
+        readout = [op for op in ideal.flattened() if op.name in ("M", "MX")]
+        assert code.template_data_qubits == [
+            t.value for t in readout[-1].targets_copy()
+        ]
+        n = [op for op in ideal if isinstance(op, stim.CircuitRepeatBlock)][
+            -1
+        ].repeat_count
+        program = _memory_program(
+            code,
+            build_stim_model(ideal, **GATEREPS[key]),
+            n + 3,
+            injections=[(0, pauli, qubit)],
+            state_type=STATES[key],
+        )
+        if format is not None:
+            with make_temp_path(suffix=f".{format}") as path:
+                program.write(path)
+                program = QuantumProgram.read(path)
+        results = program.run(num_shots=2, verbose=False)
+
+        # STIM's own answer for the same single error
+        compact = STIMPhysicalCircuit(ideal).circuit
+        idx = [
+            i
+            for i, op in enumerate(compact)
+            if isinstance(op, stim.CircuitRepeatBlock)
+        ][-1]
+        body = compact[idx].body_copy()  # type: ignore[union-attr]
+        expected = (
+            compact[:idx]
+            + stim.Circuit(f"{pauli}_ERROR(1) {qubit}")
+            + body * (n + 3)
+            + compact[idx + 1 :]
+        )
+        det, obs = expected.compile_detector_sampler().sample(
+            1, separate_observables=True
+        )
+        assert obs.any()
+
+        def collect(key):
+            return results.collect_shot_data(
+                key, "all", strip_none_entries=True
+            )
+
+        for got in collect("detectors"):
+            assert got[-1] == det[0].astype(int).tolist()
+        for got in collect("observables"):
+            assert got[-1] == obs[0].astype(int).tolist()
+        assert not any(g[-1] for g in collect("logical_error"))
+
+    @pytest.mark.parametrize(
+        "make",
+        [
+            lambda: (
+                stim.Circuit.generated(
+                    "repetition_code:memory", distance=3, rounds=2
+                ),
+                None,
+            ),
+            lambda: (
+                stim.Circuit.generated(
+                    "repetition_code:memory", distance=3, rounds=4
+                ),
+                None,
+            ),
+            lambda: (
+                stim.Circuit.generated(
+                    "surface_code:rotated_memory_x", distance=3, rounds=3
+                ),
+                stim.Circuit.generated(
+                    "surface_code:rotated_memory_z",
+                    distance=3,
+                    rounds=3,
+                    **NOISE,
+                ),
+            ),
+        ],
+        ids=["no-repeat", "noiseless-dem", "mismatched-dem"],
+    )
+    def test_refusals(self, make):
+        circuit, dem_circuit = make()
+        with pytest.raises(ValueError):
+            build_stim_memory_code(circuit, dem_circuit=dem_circuit)
+
+    def test_matches_stim_sampler(self):
+        task = "surface_code:rotated_memory_x"
+        ideal = stim.Circuit.generated(task, distance=3, rounds=3)
+        noisy = stim.Circuit.generated(task, distance=3, rounds=3, **NOISE)
+        code = build_stim_memory_code(ideal, dem_circuit=noisy)
+        program = _memory_program(
+            code,
+            build_stim_model(ideal, **NOISE),
+            4,
+            default_base_seed=11,
+        )
+        results = program.run(num_shots=500, verbose=False)
+        dets = np.array(
+            [
+                g[-1]
+                for g in results.collect_shot_data(
+                    "detectors", "all", strip_none_entries=True
+                )
+            ]
+        )
+        errs = np.array(
+            [
+                g[-1]
+                for g in results.collect_shot_data(
+                    "logical_error", "all", strip_none_entries=True
+                )
+            ],
+            dtype=float,
+        )
+
+        import pymatching
+
+        ref = stim.Circuit.generated(task, distance=3, rounds=5, **NOISE)
+        det, obs = ref.compile_detector_sampler(seed=7).sample(
+            100_000, separate_observables=True
+        )
+        pred = pymatching.Matching.from_detector_error_model(
+            ref.detector_error_model(decompose_errors=True)
+        ).decode_batch(det)
+        ref_errs = np.any(pred != obs, axis=1).astype(float)
+        assert dets.shape[1] == det.shape[1]
+
+        for mine, theirs in [
+            (dets.mean(axis=1), det.mean(axis=1)),
+            (errs, ref_errs),
+        ]:
+            sigma = np.sqrt(
+                mine.var() / len(mine) + theirs.var() / len(theirs)
+            )
+            assert abs(mine.mean() - theirs.mean()) < 3 * sigma
+
+    @pytest.mark.parametrize("kind", ["surface", "mpp"])
+    def test_stim_engine_batched(self, kind):
+        if kind == "surface":
+            task = "surface_code:rotated_memory_x"
+            ideal = stim.Circuit.generated(task, distance=3, rounds=3)
+            noisy = stim.Circuit.generated(task, distance=3, rounds=3, **NOISE)
+            ref = stim.Circuit.generated(task, distance=3, rounds=5, **NOISE)
+            model = build_stim_model(ideal, **NOISE)
+        else:
+            # Noise is embedded; MPP bits have no qubit label
+            ideal = noisy = stim.Circuit(_mpp_memory(1))
+            ref = stim.Circuit(_mpp_memory(4))
+            model = build_stim_model(noisy.without_noise())
+        code = build_stim_memory_code(ideal, dem_circuit=noisy)
+        program = _memory_program(code, model, 4, default_base_seed=13)
+        plan = StimEngine()._plan(program)
+        assert plan.steps[-1].batch is not None
+
+        results = StimEngine().run(program, 2_000, outputs=["logical_error"])
+        assert results["detectors"].shape[1] == ref.num_detectors
+
+        import pymatching
+
+        pred = pymatching.Matching.from_detector_error_model(
+            ref.detector_error_model(decompose_errors=True)
+        ).decode_batch(results["detectors"])
+        want = np.any(pred != results["observables"], axis=1)
+        assert np.array_equal(results["logical_error"], want)

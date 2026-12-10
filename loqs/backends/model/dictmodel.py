@@ -63,12 +63,14 @@ if TYPE_CHECKING:
     from loqs.backends.circuit.stimcircuit import (
         STIMPhysicalCircuit,
         _STIM_LINE,
+        _joint_measurement_refusal,
     )
 else:
     try:
         from loqs.backends.circuit.stimcircuit import (
             STIMPhysicalCircuit,
             _STIM_LINE,
+            _joint_measurement_refusal,
         )
     except ImportError:
         STIMPhysicalCircuit = None  # type: ignore
@@ -759,7 +761,13 @@ if STIMPhysicalCircuit is not None:  # noqa: C901
         - Passing `MPP` lines and the `rec[-k]`-controlled pairs of
           two-qubit gates on as STIM text, with no dictionary lookup, no
           model noise and no warning, only when `StimCircuitGateRep` is
-          requested; they are refused otherwise
+          requested; they are refused otherwise. The `rec`-controlled
+          Paulis run on the STIM state per shot (`rec[-k]` counts the bits
+          the state's own simulator recorded; a state built by the shot's
+          `Init State` starts with none) and on `StimEngine`'s batched
+          path; `MPP` runs on the batched path only
+        - Refusing an inverted (`!`) target when `StimCircuitGateRep` isn't
+          requested, since only the STIM state runs it
         - Refusing (`NotImplementedError`) any instruction or target it
           can't map, such as tagged gates or `sweep[k]` targets
 
@@ -805,9 +813,12 @@ if STIMPhysicalCircuit is not None:  # noqa: C901
                     reps.append(StimCircuitGateRep(line, tuple()))
             elif kind == "text":
                 if not want_text:
+                    if name == "MPP":
+                        raise _joint_measurement_refusal(name)
                     raise NotImplementedError(
-                        f"Instruction '{line}' needs a state that takes "
-                        "StimCircuitGateRep"
+                        f"Instruction '{line}' is a gate controlled by a "
+                        "measurement record bit, which only the STIM state "
+                        "runs"
                     )
                 reps.append(StimCircuitGateRep(line, groups[0]))
             elif kind == "noise":
@@ -828,6 +839,15 @@ if STIMPhysicalCircuit is not None:  # noqa: C901
                     )
                 )
             else:
+                if not want_text and any(
+                    isinstance(label, str) and label.startswith("!")
+                    for group in groups
+                    for label in group
+                ):
+                    raise NotImplementedError(
+                        f"Instruction '{line}' has an inverted measurement "
+                        "target, which runs on the STIM state only"
+                    )
                 group_reps = _stim_group_reps(
                     self,
                     name,
