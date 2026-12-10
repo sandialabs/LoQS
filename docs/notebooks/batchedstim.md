@@ -375,8 +375,9 @@ none, so the circuit's noise is all there is. The model supplies no noise for
 noise lines and an `MPP`'s own argument.
 
 `measurements` is stim's whole record, four bits here: the two parities, then
-the final `M 0 1`. The `MPP` bits have no qubit label, so they aren't in
-`measurement_outcomes`, which holds only labelled measurements.
+the final `M 0 1`. The `MPP` bits have no qubit label, so
+`measurement_outcomes` files them under the label `None`, in record order,
+beside the labelled measurements.
 `results["kept"]` is true for the shots in which no detector fired. The
 counts are its sum and the shots left over, so postselecting is indexing by it.
 
@@ -413,10 +414,11 @@ parity_program.run(1, verbose=False)
 ```
 
 The dense states and the engine's per-shot fast path refuse both
-instructions. A decoder from `build_stim_decoder_instruction` can't run on a
-circuit with `MPP` yet (the engine refuses it), and `stim_record_from_outcomes`
-refuses one, so a program that both postselects with `MPP` and decodes isn't
-available.
+instructions. A decoder from `build_stim_decoder_instruction` does run on a
+circuit with `MPP` here, reading the `None`-labelled bits, and
+[Stimflow Chunks in LoQS](stimflow.md) shows one decoding `MPP` rounds.
+`stim_record_from_outcomes` still refuses a circuit with `MPP`, since it reads
+full histories, which no `MPP` circuit produces.
 
 ## What it refuses
 

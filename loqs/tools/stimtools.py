@@ -30,6 +30,7 @@ import stim
 
 from loqs.backends.circuit.stimcircuit import (
     STIMPhysicalCircuit,
+    _is_pauli_target,
     _joint_measurement_refusal,
 )
 from loqs.backends.model.dictmodel import DictNoiseModel
@@ -284,7 +285,19 @@ def _label_order(
 
 @functools.lru_cache(maxsize=32)
 def _m2d_converter(circuit_str: str) -> Any:
-    return stim.Circuit(circuit_str).compile_m2d_converter()
+    circuit = stim.Circuit(circuit_str)
+    for inst in circuit.flattened():
+        if inst.name == "OBSERVABLE_INCLUDE" and any(
+            _is_pauli_target(t) for t in inst.targets_copy()
+        ):
+            raise NotImplementedError(
+                "LoQS rebuilds observables from the measurement record, "
+                "which can't hold a Pauli-target OBSERVABLE_INCLUDE term. "
+                "Write the observable with rec targets (with stimflow, use "
+                "the transversal init and measure chunks, not the magic "
+                "ones)."
+            )
+    return circuit.compile_m2d_converter()
 
 
 def _shot_record(shot: Any, order: tuple) -> NDArray:
@@ -345,7 +358,8 @@ def stim_record_from_outcomes(
 
     NotImplementedError
         If the circuit writes record bits that LoQS can't attribute to a
-        qubit, such as `MPP` or `MPAD`.
+        qubit, such as `MPP` or `MPAD`, or has an `OBSERVABLE_INCLUDE` with a
+        Pauli target.
     """
     if not isinstance(circuit, STIMPhysicalCircuit):
         circuit = STIMPhysicalCircuit(circuit, suppress_tick_warning=True)
@@ -388,8 +402,11 @@ def _stim_decoder_apply_fn(
     dem_str: str,
     measurement_outcomes: Any,
 ) -> Frame:
-    """Decode one shot's outcomes with the DEM's PyMatching decoder."""
-    order = _label_order(circuit_str, tuple(qubit_labels))
+    """Decode one shot's outcomes with the DEM's PyMatching decoder.
+
+    The bits of an `MPP` are read from the label `None`, in record order.
+    """
+    order = _label_order(circuit_str, tuple(qubit_labels), unlabeled=True)
     record = _shot_record(measurement_outcomes, order)
     detectors, observables = _m2d_converter(circuit_str).convert(
         measurements=record.reshape(1, -1), separate_observables=True
@@ -418,8 +435,9 @@ def _stim_decoder_batch(
     `measurements` is `(shots, n)` and `record_labels` the qubit label
     behind each column. Returns `None` when the labels aren't the
     circuit's record order, so the caller falls back to decoding per shot.
+    The bits of an `MPP` have label `None`.
     """
-    order = _label_order(circuit_str, tuple(qubit_labels))
+    order = _label_order(circuit_str, tuple(qubit_labels), unlabeled=True)
     if tuple(record_labels) != order:
         return None
     detectors, observables = _m2d_converter(circuit_str).convert(
@@ -463,6 +481,7 @@ def _decoder_dem(
         )
     dem_str = str(dem)
     _matching(dem_str)  # fail early
+    _m2d_converter(str(circuit))  # refuses what it can't convert
     return dem_str
 
 
@@ -477,8 +496,9 @@ def build_stim_decoder_instruction(
     outcomes, and adds the frame keys `detectors`, `observables`,
     `predicted_observables` (lists of 0/1) and `logical_error` (whether any
     prediction differs from the observed flip). It applies no correction.
-    Its data is plain text and lists, so the instruction survives saving and
-    loading a program.
+    An `MPP`'s bits are read from the label `None`, which only
+    [](api:StimEngine)'s batched path fills. Its data is plain text and
+    lists, so the instruction survives saving and loading a program.
 
     Parameters
     ----------
@@ -500,6 +520,10 @@ def build_stim_decoder_instruction(
     ValueError
         If the DEM has no error mechanisms, or its detector count differs
         from the circuit's.
+
+    NotImplementedError
+        If the circuit has an `OBSERVABLE_INCLUDE` with a Pauli target,
+        which LoQS can't rebuild from the measurement record.
     """
     if not isinstance(circuit, STIMPhysicalCircuit):
         circuit = STIMPhysicalCircuit(circuit, suppress_tick_warning=True)
@@ -671,6 +695,10 @@ def build_stim_memory_code(
         `stim.Circuit.generated`, `rounds >= 3` emits one) or its body
         measures nothing, if `dem_circuit` differs from `circuit` beyond
         noise and repeat counts, or if the DEM has no error mechanisms.
+
+    NotImplementedError
+        If the circuit has an `OBSERVABLE_INCLUDE` with a Pauli target,
+        which LoQS can't rebuild from the measurement record.
     """
     if not isinstance(circuit, STIMPhysicalCircuit):
         circuit = STIMPhysicalCircuit(circuit, suppress_tick_warning=True)

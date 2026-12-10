@@ -732,6 +732,12 @@ is dropped silently. The main ones, with the way round each:
 - **`stim_record_from_outcomes`** on an outputs-only engine result, or on a
   circuit with `MPP`, raises an error. Read the engine's own arrays for the
   first.
+- **A Pauli-target `OBSERVABLE_INCLUDE`** (`OBSERVABLE_INCLUDE(0) X1 X2 X3`)
+  raises `NotImplementedError` from the converter, the decoder builders and
+  `StimEngine`. LoQS rebuilds observables from the measurement record, which
+  can't hold a Pauli term; write the observable with `rec` targets.
 
 The [Batched STIM Runs](batchedstim.md) tutorial has a section on what the
-engine refuses, with the cases that raise.
+engine refuses, with the cases that raise. [Stimflow Chunks in
+LoQS](stimflow.md) runs circuits built from stimflow chunks, `MPP` rounds
+included.

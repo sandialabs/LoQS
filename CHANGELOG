@@ -3,30 +3,33 @@
 ## [1.4] - Unreleased
 
 ### New
-- **Batched STIM runs with `StimEngine` (#175, @sserita):** `StimEngine().run(program, num_shots, outputs=...)` runs a program on `STIMQuantumState` many shots at a time and returns an `OutputResults` of per-shot arrays (measurements, detectors, observables and the outputs you declare) instead of a `History` per shot. Results agree with `QuantumProgram.run` in distribution, not shot for shot, and the same seed gives the same arrays. Includes a new tutorial, `docs/notebooks/batchedstim.md`.
-  - **Batched path (no-branching):** One shot is traced and uses Stim's sampling to generate every shot at once. On a distance-3 surface-code memory program it is over 2,000× faster per shot than `QuantumProgram.run`.
-  - **Per-shot fast path (branching):** A program with branching falls back to one shot at a time but on a fast path without LoQS overhead. It is over 60× faster on the Steane codepack's FT program. Its results hold measurement records of varying length and no detectors or observables.
-  - **`MPP`, feed-forward and postselection (#186):** A `STIMPhysicalCircuit` can hold `MPP` and Pauli gates controlled by a `rec` bit (`CX rec[-1] 0`), and the batched path runs them as stim does; `MPP` bits are in `measurements` only, by record index. Batched results also carry `kept`, true for the shots in which no detector fired (for postselection analysis).
+- **Batched STIM runs with `StimEngine` (#177, @sserita):** `StimEngine().run(program, num_shots, outputs=...)` runs a program on `STIMQuantumState` many shots at a time and returns an `OutputResults` of per-shot arrays (measurements, detectors, observables, declared outputs). Results agree with `QuantumProgram.run` in distribution, and the same seed gives the same arrays. Tutorial: `batchedstim.md`.
+  - **Batched path (no-branching):** One traced shot, then Stim's sampling for every shot; over 2,000× faster per shot than `QuantumProgram.run` on a distance-3 surface-code memory.
+  - **Per-shot fast path (branching):** One shot at a time without LoQS overhead; over 60× faster on the Steane codepack's FT program. Records vary in length, with no detectors or observables.
+  - **`MPP`, feed-forward and postselection (#186, #193, #213, @sserita):** A `STIMPhysicalCircuit` can hold `MPP` and Pauli gates controlled by a `rec` bit (`CX rec[-1] 0`), and the batched path runs them as Stim does. `MPP` bits are in `measurements` by record index and in `measurement_outcomes` under the label `None`, so DEM decoders decode them. Batched results also carry `kept`, true for the shots in which no detector fired. Per-shot states still refuse `MPP`, naming this path and `decomposed()` on a noiseless circuit as workarounds.
   - **Seeding:** Both paths draw every seed from one root, as `QuantumProgram.run` does, and record it as `OutputResults.root_seed`.
-- **Low overhead shot runs (#175, #204, @sserita):** `OutputResults` holds declared per-shot outputs only, i.e. equivalent to `HistoryResults.collect_shot_data()` output, plus the run's `root_seed`; it records the collector each output was kept under. `CompiledProgram` is a traced `QuantumProgram` with plain, serializable steps keyed by the measurement record. Both remove LoQS overhead related to general `Instruction` and `History` handling during `QuantumProgram.run()`.
-- **STIM migration helpers (#175, @sserita):**
-  - `build_stim_model` builds the ideal or `generated`-style Pauli-noisy model of a STIM circuit,
-  - `stim_record_from_outcomes` rebuilds stim's measurement record, detectors and observables from LoQS outcomes,
-  - `build_stim_decoder_instruction` builds a PyMatching DEM decoder instruction that survives a save and read.
+- **Low overhead shot runs (#177, #204, @sserita):** `OutputResults` holds declared per-shot outputs only, i.e. equivalent to `HistoryResults.collect_shot_data()` output, plus the run's `root_seed`; it records the collector each output was kept under. `CompiledProgram` is a traced `QuantumProgram` with plain, serializable steps keyed by the measurement record. Both remove LoQS overhead related to general `Instruction` and `History` handling during `QuantumProgram.run()`.
+- **Coming from STIM (#100, #102, #177, #180, #191, #213, @sserita):** Helpers in `loqs.tools.stimtools` take a STIM circuit (hand-written, from `stim.Circuit.generated` or compiled by stimflow) to a LoQS program, its ideal model and a PyMatching DEM decoder that reproduce Stim's results on `STIMQuantumState`. Tutorials: `shortcourse-comingfromstim.md` and `stimflow.md`.
+  - **Memory circuits as codes:** `build_stim_memory_code` splits a memory circuit at its `REPEAT` block into a `QECCode`; the program picks the round count and the decoder follows, per shot or batched on `StimEngine`.
+  - **Per-shot feed-forward:** `CX rec[-1] 2` runs on `STIMQuantumState` under `QuantumProgram.run`, reading measurements made by earlier instructions; the dense states refuse it.
+  - **No `PatchLayout` needed:** A physical-circuit instruction runs without patches unless it updates a Pauli frame.
+  - **Extras:** `loqs[stimflow]` pins `stimflow==0.1.0` and is in `all`; the `stim` extra now requires `stim>=1.12`.
 
 ### Changed
 - **Abstract `BaseProgramResults` for the Results classes (#181, #204, @sserita):** It is the base for both `HistoryResults` (the full-history class `QuantumProgram.run()` returns, named `ProgramResults` before 1.4) and `OutputResults`.
   - **`ProgramResults` deprecated:** It still works now but warns on use and will be removed in a later release. Use `loqs-migrate` to auto-rename `ProgramResults` to `HistoryResults`.
   - **`SERIALIZATION_VERSION` bumped to 3**: Files are now written at serialization version 3. 
-- **STIM measurement arguments and patch-free circuits (@sserita):**
-  - **`M(p)`-style measurement arguments:** They are applied on `STIMQuantumState` and refused on the dense states, instead of being dropped with a warning.
-  - **No `PatchLayout` needed:** A physical-circuit instruction runs without patches unless it updates a Pauli frame.
-  - **stim floor:** The `stim` extra requires `stim>=1.12`.
-- **No frame limit by default (#187, @sserita):** `max_frame_limit` now defaults to `None`, meaning no limit. A checkpoint written before the change resumes when you pass the limit it was written with (100, or 1_000_000 for `MultiProgramRunner`) or `force_resume=True`.
+- **Stim circuits brought in line with Stim conventions (#177, #180, #213, @sserita):** What LoQS can't run raises `NotImplementedError` instead of being dropped with a warning or giving a wrong answer.
+  - **Measurement arguments:** `M(p)`-style arguments are applied on `STIMQuantumState` and refused on the dense states.
+  - **Inverted targets:** `M !0` is refused on the dense states.
+  - **Hidden `ZBasis*` resets:** They run as stim's `R`, with no record bit; a projection that neither resets nor reports is refused on the STIM state.
+  - **Pauli-target `OBSERVABLE_INCLUDE`:** Refused by the converter, the decoder builders and `StimEngine`, since LoQS rebuilds observables from the measurement record and would drop the Pauli term silently.
+- **`applied_stim_circuit_str` uses indices, which can break code (#180, #213, @sserita):** It always holds indices into `qubit_labels`, so integer labels not in `0..n-1` order now show indices (`H 0` for qubit 10); map back with `qubit_labels[i]`.
+- **No frame limit by default (#187, #203, @sserita):** `max_frame_limit` now defaults to `None`, meaning no limit. A checkpoint written before the change resumes when you pass the limit it was written with (100, or 1_000_000 for `MultiProgramRunner`) or `force_resume=True`.
 
 ### Fixed
-- **`suppress_tick_warning` survives `copy()` (#187, @sserita):** A `STIMPhysicalCircuit` built with `suppress_tick_warning=True` keeps the flag through `copy()`.
-- **`applied_stim_circuit_str` fixes (@sserita):** A physical-circuit instruction's `applied_stim_circuit_str` now holds its own circuit whether or not the state is updated in place, includes `ZBasis*` measurements, and is no longer wiped by an instrument's pre and post operations.
+- **`suppress_tick_warning` survives `copy()` (#187, #203, @sserita):** A `STIMPhysicalCircuit` built with `suppress_tick_warning=True` keeps the flag through `copy()`.
+- **`applied_stim_circuit_str` fixes (#177, @sserita):** A physical-circuit instruction's `applied_stim_circuit_str` now holds its own circuit whether or not the state is updated in place, includes `ZBasis*` measurements, and is no longer wiped by an instrument's pre and post operations.
 
 ## [1.3.2] - 2026-12-04
 
