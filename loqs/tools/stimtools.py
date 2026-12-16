@@ -14,15 +14,18 @@
 detector events and observable flips from the outcomes of a LoQS run, and
 [](api:build_stim_decoder_instruction) decodes them with PyMatching.
 [](api:build_stim_memory_code) turns a STIM memory circuit into a
-[](api:QECCode) whose decoder follows the program's round count.
+[](api:QECCode) whose decoder follows the program's round count, and
+[](api:build_stimflow_code) turns named stimflow chunks into a
+[](api:QECCode) with one instruction per chunk.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 import functools
 import itertools
-from typing import Any, Literal, NamedTuple
+import json
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeAlias
 
 import numpy as np
 from numpy.typing import NDArray
@@ -48,6 +51,16 @@ from loqs.backends.state.stimstate import STIMQuantumState
 from loqs.core import Frame, HistoryResults, Instruction, QECCode
 from loqs.core.instructions.builders import build_physical_circuit_instruction
 from loqs.core.baseprogramresults import BaseProgramResults
+
+if TYPE_CHECKING:
+    # stimflow is an optional extra, imported at runtime only where used
+    import stimflow
+
+    StimflowNoise: TypeAlias = (
+        stimflow.NoiseModel
+        | DictNoiseModel
+        | Callable[[stim.Circuit], stim.Circuit]
+    )
 
 # Per instrument name: (basis, measures, resets)
 _INSTRUMENTS = {
@@ -109,8 +122,29 @@ def _flip(basis: str, p: float) -> list[tuple[NDArray, float]]:
     return [(np.eye(2), 1 - p), (flip, p)]
 
 
+def _stim_circuit_of(
+    circuit: STIMPhysicalCircuit | stim.Circuit | QECCode,
+) -> stim.Circuit:
+    """The `stim.Circuit` of a circuit, or of all a code's STIM circuits."""
+    if isinstance(circuit, QECCode):
+        parts = [
+            inst.data["circuit"].circuit
+            for inst in circuit.instructions.values()
+            if isinstance(inst.data.get("circuit"), STIMPhysicalCircuit)
+        ]
+        if not parts:
+            raise ValueError(
+                f"QECCode {circuit.name!r} has no STIMPhysicalCircuit "
+                "instruction to build a model from"
+            )
+        return sum(parts, stim.Circuit())
+    if isinstance(circuit, STIMPhysicalCircuit):
+        return circuit.circuit
+    return circuit
+
+
 def build_stim_model(
-    circuit: STIMPhysicalCircuit | stim.Circuit,
+    circuit: STIMPhysicalCircuit | stim.Circuit | QECCode,
     gaterep: type[GateRep] = StimCircuitGateRep,
     after_clifford_depolarization: float = 0.0,
     after_reset_flip_probability: float = 0.0,
@@ -129,7 +163,10 @@ def build_stim_model(
     Parameters
     ----------
     circuit:
-        The circuit whose gate set the model covers.
+        The circuit whose gate set the model covers. For a
+        [](api:QECCode), the circuits of all its
+        [](api:STIMPhysicalCircuit) instructions (such as those of
+        [](api:build_stim_memory_code) or [](api:build_stimflow_code)).
 
     gaterep:
         [](api:StimCircuitGateRep) (default) builds STIM text for the STIM
@@ -159,7 +196,8 @@ def build_stim_model(
     Raises
     ------
     ValueError
-        If a probability is outside `[0, 1]`.
+        If a probability is outside `[0, 1]`, or `circuit` is a
+        [](api:QECCode) with no [](api:STIMPhysicalCircuit) instruction.
 
     NotImplementedError
         If the circuit has an instruction other than a unitary gate, reset,
@@ -174,8 +212,7 @@ def build_stim_model(
         raise ValueError(
             f"Probabilities must be in [0, 1], got {(pd, pr, pm)}"
         )
-    if isinstance(circuit, STIMPhysicalCircuit):
-        circuit = circuit.circuit
+    circuit = _stim_circuit_of(circuit)
 
     gates, instruments = ["X", "Y", "Z"], []
     for name in dict.fromkeys(i.name for i in circuit.flattened()):
@@ -470,8 +507,9 @@ def _decoder_dem(
     if not any(inst.type == "error" for inst in dem.flattened()):
         raise ValueError(
             "The detector error model has no error mechanisms, so the "
-            "decoder would never correct anything. Pass `dem=` (decoder) "
-            "or `dem_circuit=` (memory code) from a noisy copy of the "
+            "decoder would never correct anything. Pass `dem=` (decoder), "
+            "`dem_circuit=` (memory code) or `dem_noise_model=` "
+            "(stimflow code) so the DEM comes from a noisy copy of the "
             "circuit."
         )
     if dem.num_detectors != circuit.num_detectors:
@@ -766,3 +804,457 @@ def build_stim_memory_code(
         )
     )
     return QECCode(instructions, labels, data, name=name)
+
+
+def _as_hashable(value: Any) -> Any:
+    """Turn the lists JSON makes of tuples back into (nested) tuples."""
+    if isinstance(value, list):
+        return tuple(_as_hashable(v) for v in value)
+    return value
+
+
+def _encode_pm(pm: Any) -> dict | None:
+    """A stimflow `PauliMap` as plain JSON data."""
+    if pm is None:
+        return None
+    return {
+        "terms": sorted([q.real, q.imag, p] for q, p in pm.items()),
+        "obs_name": pm.obs_name,
+    }
+
+
+def _decode_pm(data: dict | None) -> Any:
+    import stimflow as sf
+
+    if data is None:
+        return None
+    return sf.PauliMap(
+        {complex(re, im): p for re, im, p in data["terms"]},
+        obs_name=_as_hashable(data["obs_name"]),
+    )
+
+
+def _encode_flow(flow: Any) -> dict:
+    """A stimflow `Flow` as plain JSON data."""
+    return {
+        "start": _encode_pm(flow.start),
+        "end": _encode_pm(flow.end),
+        "obs_name": flow.obs_name,
+        "measurement_indices": list(flow.measurement_indices),
+        "flags": sorted(
+            flow.flags, key=lambda x: json.dumps(x, sort_keys=True)
+        ),
+        "center": (
+            None
+            if flow.center is None
+            else [flow.center.real, flow.center.imag]
+        ),
+        "sign": flow.sign,
+    }
+
+
+def _decode_flow(data: dict) -> Any:
+    import stimflow as sf
+
+    return sf.Flow(
+        start=_decode_pm(data["start"]),
+        end=_decode_pm(data["end"]),
+        measurement_indices=data["measurement_indices"],
+        flags=[_as_hashable(f) for f in data["flags"]],
+        center=None if data["center"] is None else complex(*data["center"]),
+        sign=data["sign"],
+    )
+
+
+def _apply_stimflow_noise(
+    circuit: stim.Circuit, noise: StimflowNoise | None, labels: list
+) -> stim.Circuit:
+    """Apply a noise model to a chunk's circuit, or pass `None` through."""
+    import stimflow as sf
+
+    if noise is None:
+        return circuit
+    if isinstance(noise, sf.NoiseModel):
+        return noise.noisy_circuit(circuit)
+    if isinstance(noise, DictNoiseModel):
+        # Imported here: the engine module imports this one
+        from loqs.engines.stim import _TracingSTIMState
+
+        phys = STIMPhysicalCircuit(
+            circuit, qubit_labels=labels, suppress_tick_warning=True
+        )
+        reps = noise.get_reps(
+            phys, [StimCircuitGateRep], [StimCircuitInstrumentRep]
+        )
+        state = _TracingSTIMState(len(labels), labels)
+        state.apply_reps_inplace(reps)
+        return state.latest_applied_circuit
+    if callable(noise):
+        return noise(circuit)
+    raise TypeError(
+        "A stimflow noise model must be a stimflow NoiseModel, a LoQS "
+        "DictNoiseModel or a callable taking and returning a "
+        f"stim.Circuit, got {type(noise).__name__}"
+    )
+
+
+@functools.lru_cache(maxsize=32)
+def _compile_stimflow_sequence(
+    seq_names: tuple[str, ...], chunks_json: str
+) -> tuple[str, str]:
+    """Compile a sequence of named chunks into (circuit, DEM) text.
+
+    The circuit is the executed one (with its own noise) and the DEM comes
+    from the noisy copy for the decoder. Both rebuild the chunks with
+    `wants_to_merge_*` off, so each chunk keeps its own ticks, as the
+    separate LoQS instructions run them.
+    """
+    import stimflow as sf
+
+    if not seq_names:
+        raise ValueError(
+            "The stimflow decoder found no chunk instruction in the "
+            "program's history"
+        )
+    payload = json.loads(chunks_json)
+    global_q2i = {
+        complex(re, im): i for i, (re, im) in enumerate(payload["coords"])
+    }
+    exec_comp, dem_comp = sf.ChunkCompiler(), sf.ChunkCompiler()
+    for comp in (exec_comp, dem_comp):
+        comp.ensure_qubits_included(global_q2i.keys())
+    for cname in seq_names:
+        spec = payload["chunks"][cname]
+        if spec["kind"] == "reflow":
+            reflow = sf.ChunkReflow(
+                out2in={
+                    _decode_pm(o): [_decode_pm(x) for x in ins]
+                    for o, ins in spec["out2in"]
+                },
+                discard_in=[_decode_pm(x) for x in spec["discard_in"]],
+            )
+            exec_comp.append(reflow)
+            dem_comp.append(reflow)
+            continue
+        flows = [_decode_flow(f) for f in spec["flows"]]
+        for comp, key in (
+            (exec_comp, "circuit_str"),
+            (dem_comp, "dem_circuit_str"),
+        ):
+            comp.append(
+                sf.Chunk(
+                    stim.Circuit(spec[key]),
+                    flows=flows,
+                    discarded_inputs=[
+                        _decode_pm(x) for x in spec["discarded_inputs"]
+                    ],
+                    discarded_outputs=[
+                        _decode_pm(x) for x in spec["discarded_outputs"]
+                    ],
+                    wants_to_merge_with_prev=False,
+                    wants_to_merge_with_next=False,
+                    q2i=global_q2i,
+                    o2i={_as_hashable(k): v for k, v in spec["o2i"]},
+                )
+            )
+    exec_circ = exec_comp.finish_circuit()
+    dem_circ = dem_comp.finish_circuit()
+    return str(exec_circ), _decoder_dem(dem_circ, None)
+
+
+def _stimflow_seq(
+    name_to_chunk: Mapping[str, str], executed_instructions: Any
+) -> tuple[str, ...]:
+    """The chunk names behind the executed chunk instructions, in order."""
+    if isinstance(executed_instructions, Instruction):
+        executed_instructions = [executed_instructions]
+    return tuple(
+        name_to_chunk[inst.name]
+        for inst in executed_instructions
+        if inst is not None and inst.name in name_to_chunk
+    )
+
+
+def _stimflow_decoder_apply_fn(
+    chunks_json: str,
+    name_to_chunk: Mapping[str, str],
+    qubit_labels: list,
+    measurement_outcomes: Any,
+    executed_instructions: Any,
+) -> Frame:
+    """Decode one shot at the chunk sequence the shot executed."""
+    circ_str, dem_str = _compile_stimflow_sequence(
+        _stimflow_seq(name_to_chunk, executed_instructions), chunks_json
+    )
+    return _stim_decoder_apply_fn(
+        circ_str, qubit_labels, dem_str, measurement_outcomes
+    )
+
+
+def _stimflow_decoder_batch(
+    measurements: NDArray,
+    record_labels: Sequence,
+    chunks_json: str,
+    name_to_chunk: Mapping[str, str],
+    qubit_labels: Sequence,
+    executed_instructions: Any,
+) -> dict | None:
+    """Decode many shots as `_stimflow_decoder_apply_fn` does."""
+    circ_str, dem_str = _compile_stimflow_sequence(
+        _stimflow_seq(name_to_chunk, executed_instructions), chunks_json
+    )
+    return _stim_decoder_batch(
+        measurements, record_labels, circ_str, qubit_labels, dem_str
+    )
+
+
+def _stimflow_compiled_text(
+    chunks_json: str,
+    name_to_chunk: Mapping[str, str],
+    executed_instructions: Any,
+) -> str:
+    """The circuit text of the chunk sequence the program executed."""
+    return _compile_stimflow_sequence(
+        _stimflow_seq(name_to_chunk, executed_instructions), chunks_json
+    )[0]
+
+
+def _stimflow_reflow_apply_fn() -> Frame:
+    """A `ChunkReflow` runs no gates: it only relabels stabilizers."""
+    return Frame({})
+
+
+def build_stimflow_code(
+    chunks: Mapping[str, stimflow.Chunk | stimflow.ChunkReflow],
+    *,
+    noise_model: StimflowNoise | Mapping[str, StimflowNoise] | None = None,
+    dem_noise_model: StimflowNoise | Mapping[str, StimflowNoise] | None = None,
+    name: str = "Stimflow code",
+) -> QECCode:
+    """Turn named stimflow chunks into a [](api:QECCode).
+
+    Each `stimflow.Chunk` becomes one LoQS instruction (named
+    `"{name} {key}"`) that runs the chunk's circuit, and each
+    `stimflow.ChunkReflow` becomes a zero-gate instruction, so the program
+    stack picks any chunk order and repeat count, with no single-`REPEAT`
+    layout as in [](api:build_stim_memory_code). `Decoder` compiles the
+    chunks the program executed into one circuit with stimflow's
+    `ChunkCompiler` and decodes the whole run with PyMatching, adding the
+    frame keys of [](api:build_stim_decoder_instruction). It works per shot
+    (dense states and a stack that changes with the shot's outcomes
+    included) and batched on [](api:StimEngine), where the engine's
+    `detectors`, `observables` and `kept` are filled too and `MPP` rounds
+    are decoded batched. Per-shot and dense states refuse `MPP` (see
+    [](api:STIMQuantumState)); decompose the noiseless chunk circuits first.
+
+    All chunk circuits are reindexed onto one shared register, ordered by
+    coordinate, whose labels are `0..n-1`; the template data qubits are
+    those in the chunks' flow starts and ends. The code's data is plain
+    text and lists, so a program using it survives saving and loading as
+    JSON or HDF5.
+
+    A chunk's `wants_to_merge_with_next` and `wants_to_merge_with_prev` are
+    ignored: ticks are not merged across separate LoQS instructions, which
+    matters for tick-dependent noise such as `idle_depolarization`. Like
+    [](api:build_stim_memory_code), the decoder reads every outcome in the
+    history, so the program must run one experiment on this code's qubits.
+
+    Parameters
+    ----------
+    chunks:
+        Chunks by name: `stimflow.Chunk` or `stimflow.ChunkReflow`. A
+        `ChunkLoop` is not accepted: pass its chunks individually and repeat
+        them in the program stack.
+
+    noise_model:
+        Noise applied to each chunk's circuit when the code is built, so
+        the chunk instructions run it (the engine and the DEM both see it
+        and the LoQS model must not add more). A `stimflow.NoiseModel`, a
+        [](api:DictNoiseModel) (applied as the program would with that
+        model), or a callable from `stim.Circuit` to `stim.Circuit`. A
+        `Mapping` from chunk name to such a model sets it per chunk
+        (`ChunkReflow` entries have none); chunks missing from it stay
+        noiseless. Aliasing one `Chunk` under a second key targets a single
+        stack instance with its own noise and matching DEM priors.
+
+    dem_noise_model:
+        The same kinds, applied only to the copy the decoder takes its DEM
+        from. Defaults to `noise_model`. Use it when the chunk circuits run
+        noiseless (their noise comes from a LoQS model on the program) so
+        the decoder still gets priors.
+
+    name:
+        The code's name; each instruction is named after it.
+
+    Returns
+    -------
+    QECCode
+        The code, with one instruction per entry of `chunks` (under its
+        key) and `Decoder`.
+
+    Raises
+    ------
+    ImportError
+        If `stimflow` or `pymatching` is not installed
+        (`pip install loqs[stimflow]`, `loqs[pymatching]`).
+
+    ValueError
+        If `chunks` is empty, has a key `"Decoder"` or has no `Chunk`, or
+        a `Mapping` noise model has a key not in `chunks`. At decode time,
+        if the executed chunks don't compile (mismatched flows), or give
+        a DEM with no error mechanisms or a Pauli-target
+        `OBSERVABLE_INCLUDE`.
+
+    TypeError
+        If a value of `chunks` isn't a `Chunk` or `ChunkReflow`, or a noise
+        model isn't of a supported type.
+    """
+    try:
+        import stimflow as sf
+    except ImportError as e:
+        raise ImportError(
+            "stimflow is not installed, cannot build a stimflow code. "
+            "Please install stimflow: pip install loqs[stimflow]"
+        ) from e
+    try:
+        import pymatching  # noqa: F401
+    except ImportError as e:
+        raise ImportError(
+            "PyMatching is not installed, cannot use pymatching decoder. "
+            "Please install pymatching: pip install loqs[pymatching]"
+        ) from e
+
+    if not chunks:
+        raise ValueError("`chunks` is empty")
+    if "Decoder" in chunks:
+        raise ValueError("A chunk can't be named 'Decoder': it is reserved")
+    for cname, obj in chunks.items():
+        if isinstance(obj, sf.ChunkLoop):
+            raise TypeError(
+                f"Chunk {cname!r} is a ChunkLoop: pass the loop's chunks "
+                "individually and repeat them in the program's stack"
+            )
+        if not isinstance(obj, (sf.Chunk, sf.ChunkReflow)):
+            raise TypeError(
+                f"Chunk {cname!r} must be a stimflow Chunk or ChunkReflow, "
+                f"got {type(obj).__name__}"
+            )
+    if not any(isinstance(c, sf.Chunk) for c in chunks.values()):
+        raise ValueError("`chunks` has only ChunkReflows and no Chunk")
+    for arg, model in (
+        ("noise_model", noise_model),
+        ("dem_noise_model", dem_noise_model),
+    ):
+        if isinstance(model, Mapping) and (
+            unknown := set(model) - set(chunks)
+        ):
+            raise ValueError(
+                f"`{arg}` has keys {sorted(unknown)} that are not in `chunks`"
+            )
+
+    all_coords = sf.sorted_complex(
+        {q for c in chunks.values() if isinstance(c, sf.Chunk) for q in c.q2i}
+    )
+    global_q2i = {q: i for i, q in enumerate(all_coords)}
+    labels = list(range(len(all_coords)))
+    data_coords = {
+        q
+        for c in chunks.values()
+        if isinstance(c, sf.Chunk)
+        for f in c.flows
+        for pm in (f.start, f.end)
+        for q in pm.keys()
+    }
+    data_labels = [
+        global_q2i[q]
+        for q in sf.sorted_complex(data_coords)
+        if q in global_q2i
+    ]
+
+    instructions: dict = {}
+    specs: dict = {}
+    name_to_chunk: dict = {}
+    for cname, obj in chunks.items():
+        inst_name = f"{name} {cname}"
+        name_to_chunk[inst_name] = cname
+        if isinstance(obj, sf.ChunkReflow):
+            instructions[cname] = Instruction(
+                _stimflow_reflow_apply_fn,
+                name=inst_name,
+                type="STIM stimflow reflow",
+            )
+            specs[cname] = {
+                "kind": "reflow",
+                "out2in": [
+                    [_encode_pm(o), [_encode_pm(x) for x in ins]]
+                    for o, ins in obj.out2in.items()
+                ],
+                "discard_in": [_encode_pm(x) for x in obj.discard_in],
+            }
+            continue
+
+        base = stim.Circuit()
+        for q, i in global_q2i.items():
+            base.append("QUBIT_COORDS", [i], [q.real, q.imag])
+        sf.append_reindexed_content_to_circuit(
+            content=obj.circuit,
+            out_circuit=base,
+            qubit_i2i={i: global_q2i[q] for q, i in obj.q2i.items()},
+            obs_i2i={i: i for i in obj.o2i.values()},
+            rewrite_detector_time_coordinates=False,
+        )
+        exec_nm = (
+            noise_model.get(cname)
+            if isinstance(noise_model, Mapping)
+            else noise_model
+        )
+        dem_nm = (
+            dem_noise_model.get(cname)
+            if isinstance(dem_noise_model, Mapping)
+            else dem_noise_model
+        )
+        exec_circ = _apply_stimflow_noise(base, exec_nm, labels)
+        dem_circ = (
+            exec_circ
+            if dem_nm is None
+            else _apply_stimflow_noise(base, dem_nm, labels)
+        )
+        instructions[cname] = build_physical_circuit_instruction(
+            STIMPhysicalCircuit(
+                exec_circ, qubit_labels=labels, suppress_tick_warning=True
+            ),
+            name=inst_name,
+        )
+        specs[cname] = {
+            "kind": "chunk",
+            "circuit_str": str(exec_circ),
+            "dem_circuit_str": str(dem_circ),
+            "flows": [_encode_flow(f) for f in obj.flows],
+            "discarded_inputs": [_encode_pm(x) for x in obj.discarded_inputs],
+            "discarded_outputs": [
+                _encode_pm(x) for x in obj.discarded_outputs
+            ],
+            "o2i": [[k, v] for k, v in obj.o2i.items()],
+        }
+
+    chunks_json = json.dumps(
+        {"chunks": specs, "coords": [[q.real, q.imag] for q in all_coords]},
+        sort_keys=True,
+    )
+    instructions["Decoder"] = Instruction(
+        _stimflow_decoder_apply_fn,
+        data={
+            "chunks_json": chunks_json,
+            "name_to_chunk": name_to_chunk,
+            "qubit_labels": labels,
+        },
+        map_qubits_fn=_memory_map_qubits_fn,
+        param_priorities={
+            "measurement_outcomes": ["history[all]"],
+            "executed_instructions": ["history[all]"],
+        },
+        param_aliases={"executed_instructions": "instruction"},
+        name=f"{name} Decoder",
+        type="STIM stimflow decoder",
+    )
+    return QECCode(instructions, labels, data_labels, name=name)

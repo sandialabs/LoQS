@@ -416,7 +416,8 @@ parity_program.run(1, verbose=False)
 The dense states and the engine's per-shot fast path refuse both
 instructions. A decoder from `build_stim_decoder_instruction` does run on a
 circuit with `MPP` here, reading the `None`-labelled bits, and
-[Stimflow Chunks in LoQS](stimflow.md) shows one decoding `MPP` rounds.
+[Stimflow Chunks in LoQS](stimflow.md) shows one, built from stimflow chunks
+with `build_stimflow_code`, decoding `MPP` rounds.
 `stim_record_from_outcomes` still refuses a circuit with `MPP`, since it reads
 full histories, which no `MPP` circuit produces.
 

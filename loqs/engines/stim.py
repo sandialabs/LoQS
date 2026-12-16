@@ -60,11 +60,14 @@ from loqs.tools.stimtools import (
     _shot_record,
     _stim_decoder_batch,
     _stim_memory_decoder_batch,
+    _stimflow_compiled_text,
+    _stimflow_decoder_batch,
 )
 
 _BATCH_FNS = {
     "STIM DEM decoder": _stim_decoder_batch,
     "STIM memory decoder": _stim_memory_decoder_batch,
+    "STIM stimflow decoder": _stimflow_decoder_batch,
 }
 """Batch functions by instruction type: each takes the record bits written
 so far, their qubit labels and the step's other kwargs, and returns the
@@ -565,7 +568,12 @@ class StimEngine(Serializable):
         sources = dict(step.sources)
         if sources.pop("measurement_outcomes", None) != "history[all]":
             return None
-        if not all(self._static(a, s) for a, s in sources.items()):
+        # Batched shots all run the traced shot's instructions, so a
+        # decoder may read which ones ran
+        if not all(
+            self._static(a, s) or (a == "instruction" and s == "history[all]")
+            for a, s in sources.items()
+        ):
             return None
         got = self._batch_call(plan, i, fn, plan.record.reshape(1, -1))
         if got is None or not step.keys <= set(got):
@@ -602,6 +610,27 @@ class StimEngine(Serializable):
             if k != "measurement_outcomes"
         }
         return fn(measurements[:, : len(labels)], labels, **kwargs)
+
+    @staticmethod
+    def _stimflow_m2d_text(plan: _Plan) -> str | None:
+        """The compiled chunk circuit text, when one batched stimflow
+        decoder's record is the whole program's record, else None."""
+        decoders = [
+            s
+            for s in plan.steps
+            if s.inst.type == "STIM stimflow decoder" and s.batch is not None
+        ]
+        if len(decoders) != 1:
+            return None
+        kw = decoders[0].kwargs
+        text = _stimflow_compiled_text(
+            kw["chunks_json"],
+            kw["name_to_chunk"],
+            kw["executed_instructions"],
+        )
+        order = _label_order(text, tuple(kw["qubit_labels"]), unlabeled=True)
+        record = tuple(lbl for s in plan.steps for lbl in s.outcome_labels)
+        return text if order == record else None
 
     @staticmethod
     def _reads(steps: list[_Step], i: int) -> list[int]:
@@ -1248,7 +1277,11 @@ class StimEngine(Serializable):
             shaped `(num_shots, n)`, and `kept`, shaped `(num_shots,)`,
             plus one entry per collector. On the fast path,
             `measurements` is one record per shot and there are no
-            `detectors`, `observables` or `kept`.
+            `detectors`, `observables` or `kept`. When the program's
+            circuit has no detectors and its only decoder is a batched
+            stimflow decoder reading the whole record, the detectors and
+            observables come from the chunks it compiled; otherwise they
+            are empty.
 
         Raises
         ------
@@ -1262,8 +1295,14 @@ class StimEngine(Serializable):
         if plan.fast:
             return self._run_fast(plan, num_shots, resolved)
         text = _stim_text(plan.compiled)
-        converter = _m2d_converter(text)  # refuses before any sampling
-        sampler = stim.Circuit(text).compile_sampler(
+        circ = stim.Circuit(text)
+        m2d_text = text
+        if circ.num_detectors == 0 and circ.num_observables == 0:
+            # Chunk instructions carry no DETECT lines: take them from the
+            # chunk sequence a stimflow decoder compiled
+            m2d_text = self._stimflow_m2d_text(plan) or text
+        converter = _m2d_converter(m2d_text)  # refuses before any sampling
+        sampler = circ.compile_sampler(
             seed=seed_word(child_seed_sequence(plan.root, 0, BATCH_STREAM))
         )
         measurements = sampler.sample(num_shots)

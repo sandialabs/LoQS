@@ -739,5 +739,5 @@ is dropped silently. The main ones, with the way round each:
 
 The [Batched STIM Runs](batchedstim.md) tutorial has a section on what the
 engine refuses, with the cases that raise. [Stimflow Chunks in
-LoQS](stimflow.md) runs circuits built from stimflow chunks, `MPP` rounds
-included.
+LoQS](stimflow.md) turns stimflow chunks into LoQS instructions with
+`build_stimflow_code`, `MPP` rounds included.

@@ -560,7 +560,13 @@ class STIMPhysicalCircuit(BasePhysicalCircuit):
             raise ImportError(msg)
 
         if not isinstance(circuit, (STIMPhysicalCircuit, str, _Circuit)):
-            raise ValueError()
+            raise ValueError(
+                "STIMPhysicalCircuit takes a stim.Circuit, STIM text or a "
+                f"STIMPhysicalCircuit, got {type(circuit).__name__}. "
+                "Codepacks build circuits from layer lists "
+                "(PyGSTiPhysicalCircuit or DictPhysicalCircuit); to run STIM "
+                "circuits, use build_stim_memory_code or build_stimflow_code"
+            )
 
         if qubit_labels is None:
             if isinstance(circuit, STIMPhysicalCircuit):
