@@ -98,7 +98,7 @@ jobs:
     # are set to 0.1%, so builds only fail on coverage drops greater than that.
     - name: Upload coverage to Coveralls (only one matrix element)
       uses: coverallsapp/github-action@v2
-      if: ${{ inputs.os == 'ubuntu-latest' && inputs.python-version == '3.11' && inputs.loqs-optional == 'all' }}
+      if: ${{ inputs.os == 'ubuntu-latest' && inputs.python-version == '3.12' && inputs.loqs-optional == 'all' }}
       with:
         format: cobertura
         file: coverage.xml
@@ -107,7 +107,7 @@ jobs:
     # above) so the raw report can be inspected directly
     - name: Upload coverage.xml artifact (only one matrix element)
       uses: actions/upload-artifact@v4
-      if: ${{ inputs.os == 'ubuntu-latest' && inputs.python-version == '3.11' && inputs.loqs-optional == 'all' }}
+      if: ${{ inputs.os == 'ubuntu-latest' && inputs.python-version == '3.12' && inputs.loqs-optional == 'all' }}
       with:
         name: coverage-xml
         path: coverage.xml

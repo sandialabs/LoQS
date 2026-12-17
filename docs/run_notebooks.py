@@ -2,8 +2,9 @@
 """
 Execute every tutorial notebook under docs/notebooks/*.md and report any
 that fail. This is the same check the "notebook-tests" CI job in
-.github/workflows/loqs-full.yml runs, so it doubles as a way to reproduce a CI
-notebook failure locally.
+.github/workflows/loqs-tests.yml runs in full mode (pushes to main and
+bugfix-release-* branches), so it doubles as a way to reproduce a CI notebook
+failure locally.
 
 Uses jupytext and nbclient directly, rather than the `jupytext --execute`
 CLI, so a failing notebook's partial output (every cell up through the one
