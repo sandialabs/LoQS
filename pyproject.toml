@@ -86,12 +86,13 @@ docs = [
     "pymdown-extensions~=10.21.2",
     "pypandoc==1.17",
     "pypandoc-binary==1.17",
-    "loqs[stim]"
+    "loqs[stim,pymatching,stimflow]"
 ]
 quantumsim = ["quantumsim==0.2.0"]
 pygsti = ["pygsti>=0.9.12"]
 pymatching = ["pymatching>=2"]
 stim = ["stim>=1.12"]
+stimflow = ["stimflow==0.1.0"]
 test = [
     "loqs[dev]",
     "mock>=5",

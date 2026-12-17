@@ -10,6 +10,7 @@ nav:
       - First Steps with LoQS: notebooks/shortcourse-firststeps.md
       - Adding (Global) Model Noise: notebooks/shortcourse-generalnoise.md
       - Instruction-specific Noise & Error Injection: notebooks/shortcourse-targetednoise.md
+      - Coming from STIM: notebooks/shortcourse-comingfromstim.md
   - Tutorials:
       - Build Instruction: notebooks/buildinstruction.md
       - Build QECCode: notebooks/buildqeccode.md
@@ -17,6 +18,7 @@ nav:
       - Multi-Patch Surface Code Operations: notebooks/multipatch.md
       - Parallel Execution: notebooks/parallel.md
       - Batched STIM Runs: notebooks/batchedstim.md
+      - Stimflow Chunks: notebooks/stimflow.md
   - Examples:
       - Run LoGST: notebooks/runlogst.md
       - FT Tests: notebooks/fttests.md

@@ -374,6 +374,17 @@ def _refuse_rec_gates(circuit: _Circuit, method: str) -> None:
         )
 
 
+def _joint_measurement_refusal(name: str) -> NotImplementedError:
+    """The error for a joint measurement, which no per-shot state runs."""
+    return NotImplementedError(
+        f"{name} is a joint measurement, which no per-shot state runs. "
+        "StimEngine's batched path runs MPP, and MXX, MYY or MZZ once "
+        "written as MPP (MXX 0 1 is MPP X0*X1). For a per-shot or dense "
+        "run, apply stim.Circuit.decomposed() to the noiseless circuit, "
+        "before noise is added."
+    )
+
+
 class STIMPhysicalCircuit(BasePhysicalCircuit):
     """Circuit backend using STIM.
 
@@ -393,8 +404,11 @@ class STIMPhysicalCircuit(BasePhysicalCircuit):
 
     ``MPP`` lines and two-qubit Pauli gates controlled by a ``rec[-k]``
     bit are accepted and passed on as STIM text, with no model noise.
-    Only a state that records STIM text and a program that is traced
-    (``StimEngine``'s batched path) run them. Dense states, the layer
+    The ``rec``-controlled gates run on the STIM state per shot, where
+    ``rec[-k]`` counts the bits the state's own simulator recorded (a state
+    built by the shot's ``Init State`` starts with none), and on
+    ``StimEngine``'s batched path; ``MPP`` runs on the batched path only.
+    Dense states, the layer
     methods and ``sweep[k]`` targets refuse them with
     ``NotImplementedError``, except that ``merge`` refuses only the
     ``rec``-controlled gates and ``insert`` only a measuring circuit
@@ -546,7 +560,13 @@ class STIMPhysicalCircuit(BasePhysicalCircuit):
             raise ImportError(msg)
 
         if not isinstance(circuit, (STIMPhysicalCircuit, str, _Circuit)):
-            raise ValueError()
+            raise ValueError(
+                "STIMPhysicalCircuit takes a stim.Circuit, STIM text or a "
+                f"STIMPhysicalCircuit, got {type(circuit).__name__}. "
+                "Codepacks build circuits from layer lists "
+                "(PyGSTiPhysicalCircuit or DictPhysicalCircuit); to run STIM "
+                "circuits, use build_stim_memory_code or build_stimflow_code"
+            )
 
         if qubit_labels is None:
             if isinstance(circuit, STIMPhysicalCircuit):

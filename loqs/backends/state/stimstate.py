@@ -21,6 +21,7 @@ from typing import ClassVar, TypeAlias, TypeVar, TYPE_CHECKING, Any
 from loqs.backends import is_backend_available
 from loqs.backends.circuit.stimcircuit import (
     _STIM_LINE,
+    _joint_measurement_refusal,
     _reindex_stim_circuit_lines,
     _separate_stimcircuit_instruction,
 )
@@ -72,7 +73,18 @@ but keeping it simple as other types are unlikely.
 
 
 class STIMQuantumState(BaseQuantumState):
-    """Base class for an object that holds a STIM Tableau."""
+    """Base class for an object that holds a STIM Tableau.
+
+    Pauli gates controlled by a record bit (`CX rec[-1] 2`) run per shot.
+    `rec[-k]` counts the bits this state's own simulator recorded, so a
+    state built by a shot's `Init State` starts with none. `MPP` and the
+    other joint measurements are refused here; `MPP` runs on
+    [](api:StimEngine)'s batched path.
+
+    `latest_applied_circuit`, and so a frame's `applied_stim_circuit_str`,
+    uses qubit indices into `qubit_labels`, whatever the labels are, so it
+    runs as it is against a simulator of this register.
+    """
 
     name: ClassVar[str] = "STIM Tableau"
 
@@ -92,10 +104,6 @@ class STIMQuantumState(BaseQuantumState):
             "HERALDED_PAULI_CHANNEL_1",
         }
     )
-
-    # Whether a line with a `rec[-k]` target may run. Only a subclass that
-    # tracks the whole record turns it on; here it is refused.
-    _feed_forward: ClassVar[bool] = False
 
     _SERIALIZE_ATTRS = ["qubit_labels", "_stim_state_vector"]
     _INSTANCE_ATTRS = BaseQuantumState._INSTANCE_ATTRS + ["_tableau_restores"]
@@ -222,6 +230,8 @@ class STIMQuantumState(BaseQuantumState):
             self.reset_seed(seed)
 
         self.latest_applied_circuit = _Circuit()
+        """What the last `apply_reps_inplace` ran, as qubit indices into
+        `qubit_labels` (not the labels themselves)."""
         self.latest_measurement_labels: list[QubitTypes] = []
 
     def __str__(self) -> str:
@@ -324,11 +334,9 @@ class STIMQuantumState(BaseQuantumState):
             self.latest_applied_circuit += _Circuit(circuit_str)
             return
 
-        # We have three types of indices here
+        # We have two types of indices here
         # Local: The placeholder/template qubit used in the rep
-        # Global: The qubit label
         # Internal: The qubit label index
-        local_to_global: dict[str, str | int] = {}
         local_to_internal = {}
         for i, q in enumerate(qubits):
             # Only a string can be negated; other labels are looked up as is
@@ -339,11 +347,9 @@ class STIMQuantumState(BaseQuantumState):
             except ValueError:
                 index = self.qubit_labels.index(int(global_label))
             local_to_internal[str(i)] = f"{'!' if negated else ''}{index}"
-            local_to_global[str(i)] = q
 
         # Split string for easy processing
         internal_lines = []
-        global_lines = []
         for line in circuit_str.split("\n"):
             # Parse the line rather than splitting it on whitespace, since
             # its arguments may hold spaces, e.g. PAULI_CHANNEL_1(0.1, 0.2, 0.3)
@@ -360,11 +366,10 @@ class STIMQuantumState(BaseQuantumState):
 
             # Refuse before mapping targets or running anything
             has_rec = any(t.startswith("rec[") for t in targets)
-            if has_rec and not self._feed_forward:
-                raise NotImplementedError(
-                    f"STIMQuantumState can't feed {command} forward from "
-                    "a measurement record"
-                )
+            if command in ("MPP", "MXX", "MYY", "MZZ") and (
+                command in self._unrecorded_measurements
+            ):
+                raise _joint_measurement_refusal(command)
             if command in self._unrecorded_measurements:
                 raise NotImplementedError(
                     f"STIMQuantumState can't record the outcomes of {command}"
@@ -382,7 +387,6 @@ class STIMQuantumState(BaseQuantumState):
                     )
                 )
                 internal_lines.append(text)
-                global_lines.append(text)
                 continue
 
             # Pull measurement labels, if they exist
@@ -398,33 +402,18 @@ class STIMQuantumState(BaseQuantumState):
                     [command + args, *(local_to_internal[t] for t in targets)]
                 )
             )
-            global_lines.append(
-                " ".join(
-                    [
-                        command + args,
-                        *(str(local_to_global[t]) for t in targets),
-                    ]
-                )
-            )
 
         internal_circuit = _Circuit("\n".join(internal_lines))
         self.state.do_circuit(internal_circuit)
 
-        self._record_applied(global_lines, internal_circuit)
+        self._record_applied(internal_circuit)
 
-    def _record_applied(
-        self, global_lines: list[str], internal_circuit: _Circuit
-    ) -> None:
+    def _record_applied(self, internal_circuit: _Circuit) -> None:
         """Append what was run to the applied circuit, for decoding.
 
-        This is in global labels, which are less confusing to read off, and
-        falls back to the internal indices when STIM can't parse the labels
-        (probably non-int strings).
+        The text holds qubit indices into `qubit_labels`.
         """
-        try:
-            self.latest_applied_circuit += _Circuit("\n".join(global_lines))
-        except ValueError:
-            self.latest_applied_circuit += internal_circuit
+        self.latest_applied_circuit += internal_circuit
 
     @_apply_gate_rep.register
     def _(self, rep: ProbabilisticStimGateRep) -> None:
@@ -456,12 +445,23 @@ class STIMQuantumState(BaseQuantumState):
         outcomes: OutcomeDict = defaultdict(list)
         reset = rep.reset
         include_outcomes = rep.include_outcome
+        self._check_projection_has_stim_form(reset, include_outcomes)
 
         for qbit in qubits:
-            cbit = self._measure_and_reset(qbit, reset)
-            if include_outcomes:
+            cbit = self._measure_and_reset(qbit, reset, include_outcomes)
+            if cbit is not None:
                 outcomes[qbit].append(cbit)
         return outcomes
+
+    @staticmethod
+    def _check_projection_has_stim_form(
+        reset: int | None, include_outcome: bool
+    ) -> None:
+        if reset is None and not include_outcome:
+            raise NotImplementedError(
+                "A projection that neither resets nor reports its outcome "
+                "has no STIM form, so the STIM state doesn't run it"
+            )
 
     @_apply_instrument_rep.register
     def _(self, rep: ZBasisPrePostInstrumentRep) -> OutcomeDict:
@@ -471,6 +471,7 @@ class STIMQuantumState(BaseQuantumState):
         outcomes: OutcomeDict = defaultdict(list)
         reset = rep.reset
         include_outcomes = rep.include_outcome
+        self._check_projection_has_stim_form(reset, include_outcomes)
 
         # is_rep_compatible is backend-specific, so still checked here.
         preop = rep.pre_op
@@ -483,8 +484,8 @@ class STIMQuantumState(BaseQuantumState):
 
         # Do perfect measurement
         for qbit in qubits:
-            cbit = self._measure_and_reset(qbit, reset)
-            if include_outcomes:
+            cbit = self._measure_and_reset(qbit, reset, include_outcomes)
+            if cbit is not None:
                 outcomes[qbit].append(cbit)
 
         # Apply the post-op
@@ -524,13 +525,20 @@ class STIMQuantumState(BaseQuantumState):
         return outcomes
 
     def _measure_and_reset(
-        self, qubit: QubitTypes, reset: int | None = None
-    ) -> int:
+        self, qubit: QubitTypes, reset: int | None, reported: bool
+    ) -> int | None:
+        """Measure and reset one qubit; returns the bit, or None when the
+        outcome isn't reported (then nothing is measured, so no record bit
+        is written)."""
         qidx = self.qubit_labels.index(qubit)
-        cbit = int(self.state.measure(qidx))
-
-        # The simulator writes a record bit whether or not the outcome is kept
-        commands = ["M" if reset is None else "MR"]
+        if reported:
+            cbit: int | None = int(self.state.measure(qidx))
+            commands = ["M" if reset is None else "MR"]
+        else:
+            # Only a reset has a STIM form without an outcome (`R`)
+            assert reset is not None
+            cbit = None
+            commands = ["R"]
 
         if reset is not None:
             # Reset to 0
@@ -542,8 +550,7 @@ class STIMQuantumState(BaseQuantumState):
                 commands.append("X")
 
         self._record_applied(
-            [f"{c} {qubit}" for c in commands],
-            _Circuit("\n".join(f"{c} {qidx}" for c in commands)),
+            _Circuit("\n".join(f"{c} {qidx}" for c in commands))
         )
         return cbit
 

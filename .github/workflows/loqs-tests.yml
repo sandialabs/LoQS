@@ -1,0 +1,244 @@
+# All of LoQS's tests and the docs build, in three modes.
+#
+# - Minimal (Ubuntu and Windows, Python 3.12, loqs[all]; the docs build):
+#   a pull_request run whose base is another branch, a push to any other
+#   branch, and a manual dispatch choosing it (the default).
+# - PR (the minimal matrix plus the notebook tests on the same matrix; the
+#   docs build): a pull_request run whose base is main or a
+#   bugfix-release-* branch, and a manual dispatch choosing it.
+# - Full (3 OSes, Python 3.11 to 3.14, all and test; the notebook tests on
+#   3 OSes and 4 Pythons; the docs build): every push to main or a
+#   bugfix-release-* branch, and a manual dispatch choosing it.
+#
+# A push to a branch other than main or bugfix-release-* is skipped, with
+# its gate, when that branch has an open PR (the setup job): the PR's own
+# run covers the commit. No tag push starts this workflow.
+#
+# A pull_request run covers opened, synchronize and reopened, and "edited":
+# a title or body edit skips setup and every job after it, the gate too. A
+# base-branch change fails setup, and so the gate, until a push or a
+# close/reopen: until then GitHub keeps the merge commit built against the
+# old base (actions/checkout#919), so tests run now would test the old one.
+# The setup job also fails a PR into a bugfix-release-* branch that carries
+# commits of main (check-main-leak.sh) before any test job starts.
+#
+# The gate job is the one required PR check. It always runs on a PR (a
+# skipped check under a required name would count as passed) unless the
+# whole run is skipped, and passes only when setup and the tests passed.
+# Only a pull_request run emits the required all-tests-passed check name;
+# other events name the gate tests-passed, so a push on the same SHA as a
+# PR's head can't satisfy or collide with that PR's required check. A sync
+# PR (head sync/bugfix-release-*) is a PR like any other; its head commit
+# also gets the full suite from the bugfix branch's push run.
+#
+# The tests of the helper scripts under .github/scripts/tests are not run
+# here: run them locally (pytest .github/scripts/tests) after editing one.
+#
+# Bugfix branches start from release tags, so a change here must reach the
+# open bugfix-release-* branch too.
+#
+# The setup job is the one place the mode and the matrix lists are decided;
+# every other job reads its outputs.
+
+name: LoQS Tests + Docs
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    # "edited" is also sent when a PR's base branch changes.
+    types: [opened, synchronize, reopened, edited]
+  workflow_dispatch: # Allow manual running from GitHub
+    inputs:
+      mode:
+        description: Which suite to run
+        type: choice
+        options: [minimal, pr, full]
+        default: minimal
+
+jobs:
+  setup:
+    # Decides the mode, the matrix lists and whether this run is redundant.
+    # Skipped on a PR title/body edit (an "edited" event without a base
+    # change). A push to a branch with an open PR (any base, draft or not)
+    # sets run=false: the PR's pull_request run covers the commit. The
+    # lookup filter must count exactly the PRs this workflow's pull_request
+    # trigger runs for. It only runs on a push in minimal mode. A base
+    # change fails the job at once (see the header). On a PR into a
+    # bugfix-release-* branch, the main-leak check runs first and fails the
+    # job when the PR carries commits of main.
+    if: ${{ github.event_name != 'pull_request' || github.event.action != 'edited' || github.event.changes.base != null }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      mode: ${{ steps.setup.outputs.mode }}
+      run: ${{ steps.setup.outputs.run }}
+      os: ${{ steps.setup.outputs.os }}
+      python-version: ${{ steps.setup.outputs.python-version }}
+      loqs-optional: ${{ steps.setup.outputs.loqs-optional }}
+    steps:
+      - name: Refuse a retarget until the tests are re-run
+        if: ${{ github.event_name == 'pull_request' && github.event.action == 'edited' && github.event.changes.base }}
+        env:
+          OLD_BASE: ${{ github.event.changes.base.ref.from }}
+        run: |
+          echo "::error::This PR's base changed from '$OLD_BASE', and GitHub still checks out the merge commit built against the old base, so the tests can't run against the new one yet. Push to the PR (or close and reopen it) to re-run them. Editing the title or body does not clear this."
+          exit 1
+
+      - name: Check out full history
+        if: ${{ github.event_name == 'pull_request' && startsWith(github.base_ref, 'bugfix-release-') }}
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check for main's commits
+        if: ${{ github.event_name == 'pull_request' && startsWith(github.base_ref, 'bugfix-release-') }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/scripts/check-main-leak.sh origin/main "origin/$BASE_REF" "$HEAD_SHA"
+
+      - id: setup
+        env:
+          MODE: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/bugfix-release-'))) && 'full' || (github.event_name == 'pull_request' && (github.base_ref == 'main' || startsWith(github.base_ref, 'bugfix-release-'))) && 'pr' || inputs.mode || 'minimal' }}
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          RUN=true
+          if [ "$MODE" == "full" ]; then
+            OS='["ubuntu-latest", "macos-latest", "windows-latest"]'
+            PYTHON='["3.11", "3.12", "3.13", "3.14"]'
+            OPTIONAL='["all", "test"]'  # "test" is no backends/parallel, for minimal install testing
+          else  # pr and minimal share the minimal lists
+            OS='["ubuntu-latest", "windows-latest"]'  # No Mac, for speed
+            # stim 1.15 only has 3.12 Windows wheels, pymatching 2.3.1 only has 3.13 Windows wheels
+            PYTHON='["3.12"]'
+            OPTIONAL='["all"]'
+            if [ "$EVENT" == "push" ]; then
+              # If the lookup itself fails for any reason (API hiccup, rate
+              # limit, etc.), default to "no open PR" so the tests still run
+              # -- failing toward more coverage, not less.
+              COUNT=$(gh pr list --repo "$REPO" \
+                        --head "$BRANCH" \
+                        --state open \
+                        --json number \
+                        --jq 'length') || COUNT=0
+              if [ "$COUNT" -gt 0 ]; then RUN=false; fi
+            fi
+          fi
+          {
+            echo "mode=$MODE"
+            echo "run=$RUN"
+            echo "os=$OS"
+            echo "python-version=$PYTHON"
+            echo "loqs-optional=$OPTIONAL"
+          } >> "$GITHUB_OUTPUT"
+
+  unit-tests:
+    needs: setup
+    # A failed setup has empty outputs, so this skips and the gate fails.
+    if: ${{ !cancelled() && needs.setup.outputs.run == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.setup.outputs.os) }}
+        python-version: ${{ fromJSON(needs.setup.outputs.python-version) }}
+        loqs-optional: ${{ fromJSON(needs.setup.outputs.loqs-optional) }}
+    uses: ./.github/workflows/reusable-loqs.yml
+    name: Run LoQS tests
+    with:
+      os: ${{ matrix.os }}
+      python-version: ${{ matrix.python-version }}
+      loqs-optional: ${{ matrix.loqs-optional }}
+
+  notebook-tests:
+    # Executes every tutorial notebook under docs/notebooks/*.md so that
+    # API drift in a tutorial's own example code (as opposed to the
+    # library's unit tests) gets caught before merge instead of shipping
+    # silently. PR and full modes only. A failed setup has empty outputs,
+    # and the if: is evaluated before the matrix, so fromJSON never sees them.
+    needs: setup
+    if: ${{ !cancelled() && needs.setup.outputs.run == 'true' && (needs.setup.outputs.mode == 'full' || needs.setup.outputs.mode == 'pr') }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.setup.outputs.os) }}
+        python-version: ${{ fromJSON(needs.setup.outputs.python-version) }}
+        # No loqs-optional dimension (unlike unit-tests): the notebooks
+        # exercise optional backends directly, so only the "all" install
+        # makes sense here.
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ matrix.python-version }}
+
+    - name: Install loqs[all]
+      run: |
+        python -m pip install --upgrade pip
+        python -m pip install ".[all]"
+
+    - name: Execute notebooks
+      run: python docs/run_notebooks.py --output-dir notebook-output
+
+    - name: Upload executed notebooks (on failure)
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: notebook-outputs-${{ matrix.os }}-${{ matrix.python-version }}
+        path: notebook-output
+
+  # The one required PR check (it includes setup's main-leak check). always()
+  # makes it fail, not skip, when setup or a needed job fails or is
+  # cancelled. It's skipped when setup is skipped (a PR title/body edit) or
+  # outputs run=false (a branch push whose open PR covers the commit), and
+  # a skipped job doesn't carry the required name.
+  all-tests-passed:
+    name: ${{ github.event_name == 'pull_request' && needs.setup.result != 'skipped' && 'all-tests-passed' || 'tests-passed' }}
+    runs-on: ubuntu-latest
+    needs: [setup, unit-tests, notebook-tests]
+    if: ${{ always() && needs.setup.result != 'skipped' && needs.setup.outputs.run != 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check test results
+        env:
+          SETUP: ${{ needs.setup.result }}
+          MODE: ${{ needs.setup.outputs.mode }}
+          UNIT: ${{ needs.unit-tests.result }}
+          NOTEBOOKS: ${{ needs.notebook-tests.result }}
+        run: bash .github/scripts/tests-gate.sh "$SETUP" "$MODE" "$UNIT" "$NOTEBOOKS"
+
+  # Build docs if the unit tests ran and succeeded
+  docs:
+    runs-on: ubuntu-latest
+    needs: unit-tests
+    if: ${{ always() && needs.unit-tests.result == 'success' }}
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+
+    - name: Install deps
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r docs/requirements.txt
+
+    - name: Build documentation
+      run: |
+        python docs/serve.py --build-only --out site
+
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: book-html
+        path: site

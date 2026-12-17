@@ -62,7 +62,6 @@ NOISE = dict(
 )
 
 
-# TODO: Clean this up after #100 lands
 def split_program(
     rounds=3, state_type=STIMQuantumState, seed=None, decoder=False
 ):
@@ -277,16 +276,17 @@ class TestRefusals:
 
     @staticmethod
     def _unreported():
+        # `M` is filed as a gate rep: it writes a record bit with no outcome
         model = DictNoiseModel(
-            {"X": StimCircuitGateRep("X 0", ())},
             {
-                "R": ZBasisProjectionInstrumentRep(0, False, (0,)),
-                "M": StimCircuitInstrumentRep("M 0", ()),
+                "X": StimCircuitGateRep("X 0", ()),
+                "M": StimCircuitGateRep("M 0", ()),
             },
+            {},
             gatereps=[StimCircuitGateRep],
             instreps=[ZBasisProjectionInstrumentRep, StimCircuitInstrumentRep],
         )
-        program = simple_program("R 0\nTICK\nX 0\nTICK\nM 0\n", [0])
+        program = simple_program("X 0\nTICK\nM 0\n", [0])
         return QuantumProgram.from_quantum_program(
             program, default_noise_model=model
         )
@@ -1608,7 +1608,7 @@ class TestPassthrough:
             lambda measurement_outcomes: Frame(
                 {
                     "bit": int(measurement_outcomes[0][0]),
-                    "count": sum(map(len, measurement_outcomes.values())),
+                    "mpp": [int(b) for b in measurement_outcomes[None]],
                 }
             ),
             name="read",
@@ -1626,7 +1626,7 @@ class TestPassthrough:
             default_noise_model=model,
             state_type=STIMQuantumState,
         )
-        results = StimEngine().run(program, 10, outputs=["bit", "count"])
+        results = StimEngine().run(program, 10, outputs=["bit", "mpp"])
         want = reference.compile_sampler().sample(1)[0]
         assert np.array_equal(
             np.asarray(results["measurements"]), np.tile(want, (10, 1))
@@ -1634,8 +1634,10 @@ class TestPassthrough:
         assert not np.asarray(results["detectors"]).any()
         # Qubit 0 is the record's last bit, after two MPP bits
         assert np.array_equal(np.asarray(results["bit"]), [int(want[-1])] * 10)
-        # The outcomes hold the two `M` bits only, never the MPP bits
-        assert np.array_equal(np.asarray(results["count"]), [2] * 10)
+        # The outcomes file the two MPP bits under None, in record order
+        assert np.array_equal(
+            np.asarray(results["mpp"]), np.tile(want[:2], (10, 1))
+        )
 
     @pytest.mark.parametrize(
         "tail",

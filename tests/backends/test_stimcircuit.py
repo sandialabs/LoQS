@@ -162,11 +162,15 @@ def test_copy_keeps_tick_suppression():
         circ.copy()
 
 
-@pytest.mark.parametrize("case", ["spp", "merge-collision"])
+@pytest.mark.parametrize("case", ["spp", "layer-list", "merge-collision"])
 def test_unsupported_input_raises(case):
     if case == "spp":
         with pytest.raises(ValueError):
             STIMPhysicalCircuit("SPP X0\nTICK")
+    elif case == "layer-list":
+        with pytest.raises(ValueError) as exc:
+            STIMPhysicalCircuit([[("H", 0)]])  # type: ignore[arg-type]
+        assert str(exc.value)
     else:
         circ1 = STIMPhysicalCircuit("H 0\nTICK\nX 0", ["Q0"])
         circ2 = STIMPhysicalCircuit("Y 0\nTICK\nZ 0", ["Q0"])

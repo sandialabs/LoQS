@@ -186,7 +186,10 @@ def _choi_kraus_operators(ptm: NDArray, n: int) -> list[NDArray]:
     def _apply(matrix: NDArray) -> NDArray:
         coeffs = np.array([np.trace(Pj @ matrix) / d for Pj in paulis])
         out_coeffs = ptm @ coeffs
-        return sum(c * P for c, P in zip(out_coeffs, paulis))
+        return sum(
+            (c * P for c, P in zip(out_coeffs, paulis)),
+            np.zeros((d, d), dtype=complex),
+        )
 
     choi = np.zeros((d * d, d * d), dtype=complex)
     for a in range(d):

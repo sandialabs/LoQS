@@ -194,11 +194,64 @@ class TestSTIMQuantumState:
             "H",
             "M",
             "H",
-            "MR",
+            "R",
             "X",
             "H",
         ]
-        assert state.latest_applied_circuit.num_measurements == 2
+        assert state.latest_applied_circuit.num_measurements == 1
+
+    @pytest.mark.parametrize("labels", [[0, "a", 1], [10, 11, 12]])
+    def test_applied_circuit_uses_indices(self, labels):
+        a, b, c = labels
+        state = STIMState(3, qubit_labels=labels)
+        state.apply_reps_inplace(
+            [
+                StimCircuitGateRep("X 0", (a,)),
+                StimCircuitGateRep("CX 0 1", (a, c)),
+                ZBasisProjectionInstrumentRep(None, True, (a,)),
+                StimCircuitGateRep("CX rec[-1] 0", (b,)),
+                StimCircuitInstrumentRep("M 0", (b,)),
+            ]
+        )
+        assert (
+            str(state.latest_applied_circuit)
+            == "X 0\nCX 0 2\nM 0\nCX rec[-1] 1\nM 1"
+        )
+
+    @staticmethod
+    def _hidden_reset(kind):
+        q = (1,)
+        if kind == "projection":
+            return ZBasisProjectionInstrumentRep(0, False, q)
+        idle = StimCircuitGateRep("I 0", q)
+        return ZBasisPrePostInstrumentRep(0, False, idle, idle, q)
+
+    @pytest.mark.parametrize("kind", ["projection", "prepost"])
+    def test_hidden_reset_writes_no_record_bit(self, kind):
+        state = STIMState(3, [0, 1, 2])
+        outcomes = state.apply_reps_inplace(
+            [
+                StimCircuitGateRep("X 0", (0,)),
+                StimCircuitInstrumentRep("M 0", (0,)),
+                self._hidden_reset(kind),
+                StimCircuitGateRep("CX rec[-1] 0", (2,)),
+                StimCircuitInstrumentRep("M 0", (2,)),
+            ]
+        )
+        assert outcomes[2] == [1]
+
+    @pytest.mark.parametrize("kind", ["projection", "prepost"])
+    def test_unreported_projection_without_reset_refused(self, kind):
+        q = (1,)
+        if kind == "projection":
+            rep = ZBasisProjectionInstrumentRep(None, False, q)
+        else:
+            idle = StimCircuitGateRep("I 0", q)
+            rep = ZBasisPrePostInstrumentRep(None, False, idle, idle, q)
+        state = STIMState(3, [0, 1, 2])
+        with pytest.raises(NotImplementedError):
+            state.apply_reps_inplace([rep])
+        assert str(state.latest_applied_circuit) == ""
 
     @pytest.mark.parametrize(
         "rep_class, text, error",
