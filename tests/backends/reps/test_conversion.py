@@ -76,7 +76,9 @@ def _amplitude_damping_kraus_ops(
 
 
 def _channel_action(kraus_ops, rho: np.ndarray) -> np.ndarray:
-    return sum(K @ rho @ K.conj().T for K, _ in kraus_ops)
+    return sum(
+        (K @ rho @ K.conj().T for K, _ in kraus_ops), np.zeros_like(rho)
+    )
 
 
 def _random_density_matrices(d: int, n: int = 8, seed: int = 0):

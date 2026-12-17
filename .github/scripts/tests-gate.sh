@@ -1,33 +1,39 @@
 #!/usr/bin/env bash
-# Decide whether the test jobs of loqs-tests.yml passed.
+# Decide whether the setup and test jobs of loqs-tests.yml passed.
 #
-# usage: tests-gate.sh <full|minimal> <unit> <notebooks> <scripts>
+# usage: tests-gate.sh <setup> <full|pr|minimal> <unit> <notebooks>
 #
-# The last three arguments are the results of the unit-tests,
-# notebook-tests and ci-script-tests jobs (success, failure, cancelled or
-# skipped). Prints one "<job>: <result>" line per job on stdout and exits 0
-# when the unit and script tests succeeded and the notebook tests
-# succeeded (full mode) or were skipped (minimal mode); exits 1 otherwise.
-# Exit 2, with nothing on stdout: a bad mode or argument count. Reads no
-# environment variable, calls no API and writes nothing.
+# The arguments are the results of the setup job (success, failure,
+# cancelled or skipped), setup's mode output (empty when setup failed
+# before emitting it), and the results of the unit-tests and
+# notebook-tests jobs. Prints one "<job>: <result>" line per job on stdout
+# and exits 0 when setup and the unit tests succeeded and the notebook
+# tests succeeded (full and pr modes) or were skipped (minimal mode);
+# exits 1 otherwise, including when setup did not succeed.
+# Exit 2, with nothing on stdout: a bad argument count, or a mode that is
+# none of full, pr or minimal after setup succeeded. Reads no environment
+# variable, calls no API and writes nothing.
 set -euo pipefail
 
 if [ "$#" -ne 4 ]; then
-  echo "::error::usage: tests-gate.sh <full|minimal> <unit> <notebooks> <scripts>" >&2
+  echo "::error::usage: tests-gate.sh <setup> <full|pr|minimal> <unit> <notebooks>" >&2
   exit 2
 fi
 
-mode=$1 unit=$2 notebooks=$3 scripts=$4
-case "$mode" in
-  full) want_notebooks=success ;;
-  minimal) want_notebooks=skipped ;;
-  *)
-    echo "::error::mode must be full or minimal, not '$mode'" >&2
-    exit 2
-    ;;
-esac
+setup=$1 mode=$2 unit=$3 notebooks=$4
+want_notebooks=""
+if [ "$setup" = success ]; then
+  case "$mode" in
+    full | pr) want_notebooks=success ;;
+    minimal) want_notebooks=skipped ;;
+    *)
+      echo "::error::mode must be full, pr or minimal, not '$mode'" >&2
+      exit 2
+      ;;
+  esac
+fi
 
+echo "setup: $setup"
 echo "unit-tests: $unit"
 echo "notebook-tests: $notebooks"
-echo "ci-script-tests: $scripts"
-[ "$unit" = success ] && [ "$scripts" = success ] && [ "$notebooks" = "$want_notebooks" ]
+[ "$setup" = success ] && [ "$unit" = success ] && [ "$notebooks" = "$want_notebooks" ]
